@@ -467,10 +467,40 @@
   const followFaces = () => { drawFaces(); facesRaf = take.paused ? 0 : requestAnimationFrame(followFaces); };
   takes.forEach((v) => {
     v.addEventListener('play', () => { if (!facesRaf) facesRaf = requestAnimationFrame(followFaces); });
-    // A pick is heard once. After that it loops without sound.
+    // Unless the visitor turns the sound on, a pick is heard once and then loops without it.
     let last = 0;
-    v.addEventListener('timeupdate', () => { if (v.currentTime < last) v.muted = true; last = v.currentTime; });
+    v.addEventListener('timeupdate', () => {
+      if (v.currentTime < last && facesSound === 'once') { v.muted = true; paintSound(); }
+      last = v.currentTime;
+    });
   });
+
+  let facesSound = 'once'; // or 'on' / 'off', once the visitor has chosen
+  let facesVolume = 1;
+  let facesLevel = 1; // what "Unmute" goes back to
+  const soundEl = $('.faces-sound', facesEl);
+  const muteEl = $('[data-faces-mute]', facesEl);
+  const volumeEl = $('[data-faces-volume]', facesEl);
+  muteEl.innerHTML = ICON.sound + ICON.muted;
+  const paintSound = () => {
+    const level = take.muted ? 0 : facesVolume;
+    soundEl.classList.toggle('is-muted', take.muted);
+    muteEl.setAttribute('aria-label', take.muted ? 'Unmute' : 'Mute');
+    volumeEl.value = String(level);
+    volumeEl.style.setProperty('--p', level * 100 + '%');
+  };
+  const setSound = (volume) => {
+    facesSound = volume ? 'on' : 'off';
+    if (volume) facesVolume = volume;
+    takes.forEach((v) => { v.volume = facesVolume; });
+    take.muted = !volume;
+    if (volume) players.forEach((v) => v.pause());
+    paintSound();
+  };
+  volumeEl.addEventListener('input', () => setSound(Number(volumeEl.value)));
+  volumeEl.addEventListener('change', () => { facesLevel = Number(volumeEl.value) || facesLevel; });
+  muteEl.addEventListener('click', () => setSound(take.muted ? facesLevel : 0));
+  paintSound();
 
   function pickFace(name) {
     [...players, ...takes].forEach((v) => v.pause());
@@ -479,7 +509,8 @@
     pickBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.pick === name)));
     [$('[data-faces-title]').textContent, $('[data-faces-text]').textContent] = FACE_RESULTS[name];
     take.currentTime = 0;
-    take.muted = false;
+    take.muted = facesSound === 'off';
+    paintSound();
     take.play().catch(() => {});
   }
   pickBtns.forEach((b) => {
@@ -491,7 +522,7 @@
   if ('IntersectionObserver' in window) {
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     new IntersectionObserver(([e]) => {
-      if (!e.isIntersecting) { take.pause(); take.muted = true; return; }
+      if (!e.isIntersecting) { take.pause(); take.muted = true; paintSound(); return; }
       takes.forEach((v) => { v.preload = 'auto'; });
       if (!calm) take.play().catch(() => {});
     }, { threshold: 0.35 }).observe(facesEl);
