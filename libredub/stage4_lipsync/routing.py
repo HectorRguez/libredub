@@ -21,6 +21,12 @@ DRY_MASTER_KEY = "dubbed_vocals_dry.wav"
 # Flash/tail shots below this length (<0.36s at 25 fps) are too short for Light-ASD or a human-readable tiebreak.
 MIN_ESCALATION_FRAMES = 9
 
+# Light-ASD score bands: at or above ACTIVE a face is speaking, at or below SILENT it is not.
+ASD_ACTIVE_THRESH = 0.15
+ASD_SILENT_THRESH = -0.40
+ASD_CLEAR_MARGIN = 0.60
+CROSSTALK_MIN_FRAMES = 6
+
 # A line touching fewer frames than this past a cut (an overrun of up to about 0.2s at 25 fps, as partly covered
 # frames count) is a cue timing error, not speech in that shot.
 MIN_CUT_CROSSING_FRAMES = 6
@@ -255,13 +261,39 @@ def score_track_asd_for_speaker(
     return round(0.5 * mean_v + 0.5 * p75_v, 3)
 
 
+def guess_clear_speakers(shot: dict) -> dict[str, int | None]:
+    """The speakers of an unclear shot whose own match is clear, so that a person is only asked about the others.
+
+    When two speakers match the same face, only one that leads the other by `ASD_CLEAR_MARGIN` is clear.
+    """
+    speakers, tracks = shot["active_speakers"], shot["tracks"]
+    if any(not tr.get("asd_scores") for tr in tracks) or any(
+        _spans_overlap_frames(a["src_spans"], b["src_spans"]) >= CROSSTALK_MIN_FRAMES for a, b in combinations(speakers, 2)
+    ):
+        return {}
+    scores = {
+        str(sp["speaker_id"]): [score_track_asd_for_speaker(tr, sp["src_spans"], int(shot["s0"])) for tr in tracks]
+        for sp in speakers
+    }
+    guesses: dict[str, int | None] = {}
+    for spk, own in scores.items():
+        top = max(own)
+        tid = own.index(top)
+        rivals = [sc for i, sc in enumerate(own) if i != tid] + [o[tid] for other, o in scores.items() if other != spk]
+        if top <= ASD_SILENT_THRESH:
+            guesses[spk] = None
+        elif top >= ASD_ACTIVE_THRESH and all(sc <= ASD_SILENT_THRESH or top - sc >= ASD_CLEAR_MARGIN for sc in rivals):
+            guesses[spk] = tid
+    return guesses
+
+
 def classify_shots_by_asd(
     candidates: Sequence[dict],
     *,
-    asd_active_thresh: float = 0.15,
-    asd_silent_thresh: float = -0.40,
-    clear_margin: float = 0.60,
-    crosstalk_min_frames: int = 6,
+    asd_active_thresh: float = ASD_ACTIVE_THRESH,
+    asd_silent_thresh: float = ASD_SILENT_THRESH,
+    clear_margin: float = ASD_CLEAR_MARGIN,
+    crosstalk_min_frames: int = CROSSTALK_MIN_FRAMES,
 ) -> tuple[dict[tuple[int, str], int | None], list[dict], dict]:
     """Resolve unambiguous `(shot_id, speaker_id) -> track_id | None` directly from Light-ASD scores.
 

@@ -38,6 +38,7 @@ from libredub.stage4_lipsync.routing import (
     build_shot_routing_candidates,
     build_speaker_render_turns,
     classify_shots_by_asd,
+    guess_clear_speakers,
 )
 from libredub.stage4_lipsync.vision_tiebreak import (
     MAX_SHEET_PANELS,
@@ -494,6 +495,8 @@ def describe_unclear_faces(work_dir: Path) -> dict[str, Any]:
         except FaceOverridesError as exc:
             log(f"Warning: ignoring {ov_path.name} ({exc}).")
 
+    guesses = {c["shot_id"]: guess_clear_speakers(c) for c in unclear}
+
     def _lines(speaker: dict[str, Any]) -> list[dict[str, Any]]:
         return [
             {"start_s": seg.start, "end_s": seg.end, "text": strip_vocal_tags(seg.text)}
@@ -515,6 +518,8 @@ def describe_unclear_faces(work_dir: Path) -> dict[str, Any]:
                         "speaker_id": sp["speaker_id"],
                         "visual": vstate["speaker_visuals"].get(sp["speaker_id"], ""),
                         "lines": _lines(sp),
+                        # Only a speaker whose own match is clear has a `guess`. The page asks about the others.
+                        **{"guess": tid for spk, tid in guesses[c["shot_id"]].items() if spk == str(sp["speaker_id"])},
                     }
                     for sp in c["active_speakers"]
                 ],
