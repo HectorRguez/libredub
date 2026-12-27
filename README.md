@@ -29,9 +29,9 @@ Clone https://github.com/HectorRguez/libredub, read AGENTS.md, and dub film.mp4 
 
 Ask your agent to include a **DaVinci Resolve / Premiere Pro timeline** if you want an editable project (`timeline.otioz`, `timeline.otio`, or FCP7 XML) with the untouched original video on V1, per-shot lip-sync overlays on V2, and separate music/SFX and per-speaker dialogue tracks.
 
-### Direct Docker worker (no coding agent required)
+### Manual use (without a coding agent)
 
-Start the local GPU container and drive the HTTP API (`/v1/jobs/prepare`, `/v1/jobs/<id>/voice`, `/v1/jobs/<id>/render`) with `curl` and a standard WebVTT script (`dub_script.vtt`):
+You can also start the local GPU container and call the HTTP API (`/v1/jobs/prepare`, `/v1/jobs/<id>/voice`, `/v1/jobs/<id>/render`) with `curl`. You then write the translated and timed script (`dub_script.vtt`) yourself.
 
 ```bash
 docker run -d --rm --name libredub-worker --gpus all \
@@ -39,6 +39,15 @@ docker run -d --rm --name libredub-worker --gpus all \
   -v "$HOME/.cache/libredub/models:/models" \
   ghcr.io/hectorrguez/libredub:latest
 ```
+
+After the voice step, open `http://127.0.0.1:8080/jobs/<id>/faces` in a browser. It plays each shot where LibreDub cannot tell who is speaking, lets you pick the face, and renders the video.
+
+<p>
+  <img src="assets/face-picker-two-speakers.webp" width="49%" alt="Face picker showing two people in one shot, each speaker matched to their face" />
+  <img src="assets/face-picker-not-visible.webp" width="49%" alt="Face picker with one speaker matched to the visible face and the other marked as not visible" />
+</p>
+
+<sub>Shots from <a href="https://mango.blender.org">Tears of Steel</a>, (CC) Blender Foundation.</sub>
 
 See [`AGENTS.md`](AGENTS.md) for the exact HTTP endpoints, WebVTT cue format, and Vast.ai setup.
 

@@ -689,6 +689,7 @@ def _extract_tracks_and_asd_gpu(
     frames_with_faces = sum(1 for f in all_frame_faces if any(float(x[6]) >= 0.55 for x in f))
     return {
         "total_frames": n_frames,
+        "frame_size": [full_w, full_h],
         "cut_indices": cuts,
         "shots": shots_out,
         "stats": {

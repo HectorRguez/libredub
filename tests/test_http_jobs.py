@@ -566,6 +566,48 @@ def test_face_overrides_must_match_the_script_and_survive_its_edits(http_job_env
         assert r_open.status_code == 400 and "Speakers in shot 2: ['C']" in r_open.json()["error"]
 
 
+def test_face_page_data_lists_unclear_shots_and_saved_choices(http_job_env) -> None:
+    base_url, token, worker, _store, tmp_path = http_job_env
+    worker.raw_tracks = {**_two_face_tracks(worker.kf_jpg, n_shots=3, shot_frames=25), "frame_size": [320, 180]}
+    worker.raw_tracks["shots"][2]["tracks"][0]["asd_scores"] = [1.5] * 25  # clearly the speaker
+    worker.raw_tracks["shots"][0]["tracks"][1]["obs_range"] = [5, 14]
+    mp4_bytes = _make_mp4(tmp_path / "clip.mp4").read_bytes()
+
+    with httpx.Client(base_url=base_url, timeout=60.0) as client:
+        auth = {"Authorization": f"Bearer {token}"}
+        job_id = client.post("/v1/jobs/prepare", content=mp4_bytes, headers=auth).json()["job_id"]
+        faces_url = f"/v1/jobs/{job_id}/faces"
+        r_early = client.get(faces_url, headers=auth)
+        assert r_early.status_code == 409 and "/voice first" in r_early.json()["error"]
+        voice = client.post(f"/v1/jobs/{job_id}/voice", content=SAMPLE_VTT.encode("utf-8"), headers=auth).json()
+
+        # The page itself holds no job data; the data needs the token
+        page = client.get(voice["faces_page"])
+        assert page.status_code == 200 and page.headers["Content-Type"].startswith("text/html")
+        assert "frame-ancestors 'none'" in page.headers["Content-Security-Policy"]
+        assert client.get(faces_url).status_code == 401
+        assert client.get("/v1/jobs/job_none/faces", headers=auth).status_code == 404
+
+        faces = client.get(faces_url, headers=auth).json()
+        assert faces["frame_size"] == [320, 180] and faces["assignments"] == []
+        assert client.get(faces["files"]["proxy_mp4"], headers=auth).status_code == 200
+        assert [(s["shot_id"], s["first_frame"], s["end_frame"]) for s in faces["shots"]] == [(0, 0, 25), (1, 25, 50)]
+        line = {"start_s": 0.2, "end_s": 2.6, "text": "You're a rock star."}
+        assert faces["shots"][0]["speakers"] == [{"speaker_id": "SPEAKER_00", "visual": "Man on the left", "lines": [line]}]
+        assert faces["shots"][0]["faces"][1] == {"track_id": 1, "first_frame": 5, "boxes": [[180, 20, 280, 120]] * 10}
+
+        # Settled shots stay listed with their choice, so that it can be changed
+        choices = [
+            {"shot_id": 0, "speaker_id": "SPEAKER_00", "track_id": 1},
+            {"shot_id": 1, "speaker_id": "SPEAKER_00", "track_id": None},
+        ]
+        r_render = client.post(f"/v1/jobs/{job_id}/render", json={"assignments": choices}, headers=auth)
+        assert r_render.status_code == 200
+        assert [(j["shot_id"], j["track_id"]) for j in worker.rendered_jobs] == [(0, 1), (2, 0)]
+        faces = client.get(faces_url, headers=auth).json()
+        assert faces["assignments"] == choices and len(faces["shots"]) == 2
+
+
 def test_contact_sheet_accepts_any_speaker_name(tmp_path: Path) -> None:
     shot = {"shot_id": 0, "time_range": "0.0s-1.0s", "num_faces": 1, "keyframe_jpg": _make_jpg_bytes(tmp_path)}
     names = ("O'Brien", "A%B:[x];", "a\\b")
