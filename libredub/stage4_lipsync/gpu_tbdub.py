@@ -5,7 +5,6 @@ from __future__ import annotations
 import concurrent.futures
 import functools
 import math
-import os
 import queue
 import subprocess
 import sys
@@ -15,6 +14,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from libredub.common.cpu import available_cpus
 from libredub.common.ffmpeg import BT709_FILTER, BT709_FLAGS
 from libredub.common.nle_bundle import probe_video_stream_info
 from libredub.config import FPS
@@ -705,7 +705,7 @@ def _run_tbdub_slice_impl(
         vae_total_s = 0.0
         post_total_s = 0.0
         spans_rendered = 0
-        cpu_workers = min(8, max(2, os.cpu_count() or 4))
+        cpu_workers = min(8, max(2, available_cpus()))
 
         raw_out = work / "lipsync.mp4"
         streamer = _StreamingVideoEncoder(raw_out, frame_w, frame_h, fps=FPS, crf=18)

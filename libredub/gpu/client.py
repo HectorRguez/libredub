@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from libredub.common.cpu import limit_math_threads
 from libredub.config import Settings
 from libredub.gpu.wire import _b64d, _b64e, _from_json_safe
 
@@ -258,6 +259,7 @@ def create_gpu_client(settings: Settings) -> GPUClient:
             worker_token=settings.worker_token,
             backend_name="http_gpu",
         )
+    limit_math_threads()
     if _has_local_cuda():
         from libredub.gpu.worker import LibreDubWorker
 

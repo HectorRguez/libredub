@@ -238,7 +238,7 @@ def test_audiocpp_drama3_rtx5090_config_defaults() -> None:
     eng = AudioCppDrama3Engine(model_path="/models/drama3.gguf", port=8012)
     cfg = eng.build_server_config()
     assert cfg["backend"] == "cuda"
-    assert 8 <= cfg["threads"] <= 16
+    assert 1 <= cfg["threads"] <= 16
     model = cfg["models"][0]
     assert model["family"] == "fish_drama3"
     assert model["task"] == "tts"

@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from libredub.common.cpu import cpu_threads
+
 if TYPE_CHECKING:
     from libredub.gpu.profile import GPUProfile
 
@@ -101,7 +103,7 @@ class AudioCppDrama3Engine:
     context_length: int = 4096
     codec_window_frames: int = 0
     perf_mode: str = "cuda_perf"
-    threads: int = field(default_factory=lambda: min(16, max(8, os.cpu_count() or 8)))
+    threads: int = field(default_factory=cpu_threads)
     temperature: float = 0.75
     top_p: float = 0.85
     top_k: int = 4097

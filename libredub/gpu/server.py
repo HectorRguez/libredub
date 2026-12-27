@@ -20,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Iterator
 
+from libredub.common.cpu import limit_math_threads
 from libredub.config import _load_dotenv
 from libredub.gpu.client import shut_down_on_signals
 from libredub.gpu.jobs import (
@@ -423,6 +424,7 @@ def serve_http(host: str | None = None, port: int = 8080, *, allow_insecure_no_a
 
 def main(argv: list[str] | None = None) -> None:
     _load_dotenv(Path.cwd() / ".env")
+    limit_math_threads()
     parser = argparse.ArgumentParser(description="LibreDub GPU worker HTTP server")
     parser.add_argument(
         "--host",
