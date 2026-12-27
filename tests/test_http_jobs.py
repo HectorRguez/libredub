@@ -10,6 +10,7 @@ import socket
 import struct
 import subprocess
 import threading
+import time
 import tracemalloc
 import wave
 from concurrent.futures import ThreadPoolExecutor
@@ -497,10 +498,11 @@ def test_render_options_in_the_body_keep_the_face_overrides(
     http_job_env, monkeypatch: pytest.MonkeyPatch, body: dict[str, Any], overrides: dict[str, Any] | None
 ) -> None:
     base_url, token, _worker, store, _ = http_job_env
+    job_id = store.allocate_job()[0]
     monkeypatch.setattr(store, "run_render", lambda _worker, **kwargs: kwargs)
     for encoding in ("utf-8", "utf-8-sig", "utf-16"):  # Windows PowerShell saves the last two
         r = httpx.post(
-            f"{base_url}/v1/jobs/j/render",
+            f"{base_url}/v1/jobs/{job_id}/render",
             content=json.dumps(body).encode(encoding),
             headers={"Authorization": f"Bearer {token}"},
         )
@@ -591,7 +593,10 @@ def test_face_page_data_lists_unclear_shots_and_saved_choices(http_job_env) -> N
 
         newer_id = client.post("/v1/jobs/prepare?filename=new.mp4", content=mp4_bytes, headers=auth).json()["job_id"]
         jobs = client.get("/v1/jobs", headers=auth).json()["jobs"]
-        assert [(j["job_id"], j["video"], j["ready"]) for j in jobs] == [(newer_id, "new.mp4", False), (job_id, "input.mp4", True)]
+        assert [(j["job_id"], j["video"], j["state"]) for j in jobs] == [
+            (newer_id, "new.mp4", "prepared"),
+            (job_id, "input.mp4", "voiced"),
+        ]
 
         faces = client.get(faces_url, headers=auth).json()
         assert faces["frame_size"] == [320, 180] and faces["assignments"] == []
@@ -611,6 +616,102 @@ def test_face_page_data_lists_unclear_shots_and_saved_choices(http_job_env) -> N
         assert [(j["shot_id"], j["track_id"]) for j in worker.rendered_jobs] == [(0, 1), (2, 0)]
         faces = client.get(faces_url, headers=auth).json()
         assert faces["assignments"] == choices and len(faces["shots"]) == 2
+
+
+def _wait_for_step(client: httpx.Client, job_id: str) -> httpx.Response:
+    """The job once its background step is over."""
+    for _ in range(300):
+        reply = client.get(f"/v1/jobs/{job_id}")
+        if reply.json().get("state") not in ("prepare", "voice", "render"):
+            return reply
+        time.sleep(0.1)
+    raise AssertionError("The step never finished")
+
+
+def test_page_runs_every_step_in_the_background(http_job_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    base_url, token, worker, _store, tmp_path = http_job_env
+    worker.raw_tracks["frame_size"] = [320, 180]
+    mp4_bytes = _make_mp4(tmp_path / "clip.mp4").read_bytes()
+    gpu_is_free = threading.Event()
+    separate = worker.prepare_media_and_stems
+    monkeypatch.setattr(worker, "prepare_media_and_stems", lambda *a, **kw: gpu_is_free.wait(30) and separate(*a, **kw))
+
+    with httpx.Client(base_url=base_url, timeout=60.0, headers={"Authorization": f"Bearer {token}"}) as client:
+        # The reply arrives while the GPU still works
+        job_id = client.post("/v1/jobs/prepare?background=1&with_whisper=1&src=en", content=mp4_bytes).json()["job_id"]
+        job_url = f"/v1/jobs/{job_id}"
+        assert client.get(job_url).json()["state"] == "prepare"
+        assert client.post(f"{job_url}/voice?background=1", content=SAMPLE_VTT.encode()).status_code == 409
+        gpu_is_free.set()
+        job = _wait_for_step(client, job_id).json()
+        assert (job["state"], job["script"], job["failed"]) == ("prepared", None, None)
+        assert job["duration_s"] == pytest.approx(3.0, abs=0.1) and job["speech_windows"]
+        assert set(job["files"]) == {"proxy_mp4", "transcript_json"}
+
+        # A script that the voice step refuses: the job says why, and the script is kept for a correction
+        late = SAMPLE_VTT.replace("00:00:00.200 -->", "00:01:00.200 -->").replace("--> 00:00:02.600", "--> 00:01:02.600")
+        assert client.post(f"{job_url}/voice?background=1", content=late.encode()).json()["state"] == "voice"
+        job = _wait_for_step(client, job_id).json()
+        assert job["state"] == "prepared" and job["failed"]["step"] == "voice"
+        assert "after the end of the 3.0 s video" in job["failed"]["error"]
+        assert job["script"]["lines"][0]["start_s"] == 60.2
+
+        client.post(f"{job_url}/voice?background=1", content=SAMPLE_VTT.encode())
+        job = _wait_for_step(client, job_id).json()
+        assert (job["state"], job["failed"]) == ("voiced", None)
+        assert set(job["files"]) == {"proxy_mp4", "transcript_json", "timing_report_json", "dubbed_audio_wav"}
+        assert client.get(job["files"]["timing_report_json"]).json()["flagged"][0]["cues"] == [1]
+        assert job["script"] == {
+            "source_lang": "en",
+            "target_lang": "es",
+            "accent": "Spain (Castilian Madrid)",
+            "speakers": [
+                {
+                    "speaker_id": "SPEAKER_00",
+                    "voice": "Warm male baritone",
+                    "visual": "Man on the left",
+                    "gender": "m",
+                    "ref": [[0.2, 1.5]],
+                }
+            ],
+            "lines": [
+                {
+                    "start_s": 0.2,
+                    "end_s": 2.6,
+                    "speaker_id": "SPEAKER_00",
+                    "source": "You're a rock star.",
+                    "text": "¡Eres una estrella! <chuckle>",
+                    "style": "Warm banter",
+                    "energy_db": 0.0,
+                }
+            ],
+        }
+
+        choice = {"shot_id": 0, "speaker_id": "SPEAKER_00", "track_id": 1}
+        client.post(f"{job_url}/render?background=1", json={"assignments": [choice]})
+        job = _wait_for_step(client, job_id).json()
+        assert job["state"] == "rendered" and client.get(job["files"]["final_dubbed_mp4"]).status_code == 200
+
+        # New voices are not in that video
+        client.post(f"{job_url}/voice", content=SAMPLE_VTT.replace("estrella", "gran estrella").encode())
+        job = client.get(job_url).json()
+        assert job["state"] == "voiced" and "final_dubbed_mp4" not in job["files"]
+
+
+def test_failed_background_prepare_deletes_the_job_and_says_why(http_job_env, monkeypatch: pytest.MonkeyPatch) -> None:
+    base_url, token, worker, store, tmp_path = http_job_env
+
+    def _fail(*_args: Any, **_kw: Any) -> None:
+        raise RuntimeError("CUDA out of memory")
+
+    monkeypatch.setattr(worker, "prepare_media_and_stems", _fail)
+    with httpx.Client(base_url=base_url, timeout=60.0, headers={"Authorization": f"Bearer {token}"}) as client:
+        mp4_bytes = _make_mp4(tmp_path / "clip.mp4").read_bytes()
+        job_id = client.post("/v1/jobs/prepare?background=1", content=mp4_bytes).json()["job_id"]
+        reply = _wait_for_step(client, job_id)
+        assert reply.status_code == 404 and reply.json()["error"] == "RuntimeError: CUDA out of memory"
+        assert client.get("/v1/jobs").json()["jobs"] == [] and list(store.root_dir.iterdir()) == []
+        assert client.get("/v1/jobs/job_none").json()["error"] == "Unknown job_id: job_none"
 
 
 def test_contact_sheet_accepts_any_speaker_name(tmp_path: Path) -> None:

@@ -15,7 +15,6 @@ import os
 import re
 import shutil
 import tempfile
-import traceback
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -26,6 +25,7 @@ from libredub.gpu.client import shut_down_on_signals
 from libredub.gpu.jobs import (
     JobError,
     JobStore,
+    error_reply,
     guess_content_type,
     parse_bool_flag,
     parse_multipart_form,
@@ -36,7 +36,7 @@ from libredub.gpu.weights import ensure_all_weights
 from libredub.gpu.wire import _b64d, _b64e, _to_json_safe
 from libredub.gpu.worker import LibreDubWorker
 
-_FACES_PAGE = Path(__file__).parents[1] / "assets" / "faces.html"
+_PAGE = Path(__file__).parents[1] / "assets" / "page.html"
 # The page is one file, talks only to this server, and nobody may frame it.
 _PAGE_CSP = (
     "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:; connect-src 'self'; "
@@ -139,7 +139,7 @@ def create_http_server(
     token: str = "",
     job_store: JobStore | None = None,
 ) -> ThreadingHTTPServer:
-    """Create the LibreDub HTTP server (`GET /health`, `/v1/jobs/*`, the face page at `/`, and `POST /rpc`)."""
+    """Create the LibreDub HTTP server (`GET /health`, `/v1/jobs/*`, the web page at `/`, and `POST /rpc`)."""
     store = job_store or JobStore()
 
     class _Handler(BaseHTTPRequestHandler):
@@ -155,13 +155,8 @@ def create_http_server(
             self.wfile.write(raw)
 
         def _send_exception(self, exc: Exception) -> None:
-            if isinstance(exc, JobError):
-                self._send_json(exc.status, {"ok": False, "error": exc.message})
-            elif isinstance(exc, (json.JSONDecodeError, UnicodeDecodeError)):
-                self._send_json(400, {"ok": False, "error": f"Invalid JSON: {exc}"})
-            else:
-                traceback.print_exception(exc)
-                self._send_json(500, {"ok": False, "error": f"{type(exc).__name__}: {exc}"})
+            status, message = error_reply(exc)
+            self._send_json(status, {"ok": False, "error": message})
 
         def _check_auth(self) -> bool:
             if token and self.headers.get("Authorization", "") != f"Bearer {token}":
@@ -206,7 +201,7 @@ def create_http_server(
                 return
             if not clean:
                 # No token needed: the page holds no job data and asks for the token itself.
-                raw = _FACES_PAGE.read_bytes()
+                raw = _PAGE.read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(raw)))
@@ -215,12 +210,15 @@ def create_http_server(
                 self.wfile.write(raw)
                 return
             m_faces = _JOB_FACES_RE.match(clean)
-            if m_faces or clean == "/v1/jobs":
+            m_job = _JOB_ITEM_RE.match(clean)
+            if m_faces or m_job or clean == "/v1/jobs":
                 if not self._check_auth():
                     return
                 try:
                     if m_faces:
                         out = store.describe_faces(urllib.parse.unquote(m_faces.group(1)))
+                    elif m_job:
+                        out = store.describe_job(urllib.parse.unquote(m_job.group(1)))
                     else:
                         out = {"ok": True, "jobs": store.list_jobs()}
                 except Exception as exc:
@@ -259,7 +257,7 @@ def create_http_server(
                 return
             try:
                 job_id = urllib.parse.unquote(m_del.group(1))
-                with store.exclusive(job_id):
+                with store.exclusive(job_id, "delete"):
                     out = store.delete_job(worker, job_id)
             except Exception as exc:
                 self._send_exception(exc)
@@ -280,12 +278,31 @@ def create_http_server(
             path, qs = self._parse_url()
             clean = path.rstrip("/")
             ctype = self.headers.get("Content-Type", "")
+            # Browsers give up on a reply that takes minutes, so the page lets each step run in the background.
+            background = parse_bool_flag(qs.get("background"), False)
             try:
                 if clean == "/v1/jobs/prepare":
                     src_lang = qs.get("src", "")
                     with_whisper = parse_bool_flag(qs.get("with_whisper"), False)
                     filename = qs.get("filename") or self.headers.get("X-Filename") or "input.mp4"
                     job_id, jdir, src_path, work_dir = store.allocate_job(filename)
+
+                    def prepare() -> dict[str, Any]:
+                        try:
+                            return store.run_prepare(
+                                worker,
+                                job_id=job_id,
+                                job_dir=jdir,
+                                source_video=src_path,
+                                work_dir=work_dir,
+                                source_lang=src_lang,
+                                with_whisper=with_whisper,
+                            )
+                        except Exception:
+                            # The error reply carries no job_id, so the client could never delete this job.
+                            store.delete_job(worker, job_id)
+                            raise
+
                     try:
                         if "multipart/form-data" in ctype.lower():
                             with tempfile.TemporaryDirectory(dir=jdir) as tmp:
@@ -301,19 +318,10 @@ def create_http_server(
                         else:
                             with src_path.open("wb") as fh:
                                 fh.writelines(self._iter_body())
-                        out = store.run_prepare(
-                            worker,
-                            job_id=job_id,
-                            job_dir=jdir,
-                            source_video=src_path,
-                            work_dir=work_dir,
-                            source_lang=src_lang,
-                            with_whisper=with_whisper,
-                        )
                     except Exception:
-                        # The error reply carries no job_id, so the client could never delete this job.
                         store.delete_job(worker, job_id)
                         raise
+                    out = store.run_step(job_id, "prepare", prepare, background=background)
 
                 elif m_voice := _JOB_VOICE_RE.match(clean):
                     job_id = urllib.parse.unquote(m_voice.group(1))
@@ -326,8 +334,12 @@ def create_http_server(
                             script_bytes = script_path.read_bytes()
                     else:
                         script_bytes = self._read_body_bytes()
-                    with store.exclusive(job_id):
-                        out = store.run_voice(worker, job_id=job_id, script_vtt_bytes=script_bytes)
+                    out = store.run_step(
+                        job_id,
+                        "voice",
+                        lambda: store.run_voice(worker, job_id=job_id, script_vtt_bytes=script_bytes),
+                        background=background,
+                    )
 
                 elif m_render := _JOB_RENDER_RE.match(clean):
                     job_id = urllib.parse.unquote(m_render.group(1))
@@ -350,15 +362,19 @@ def create_http_server(
                                 raise JobError(400, f"Unknown keys in the render body: {', '.join(body)}")
                         else:
                             face_overrides_obj = body
-                    with store.exclusive(job_id):
-                        out = store.run_render(
+                    out = store.run_step(
+                        job_id,
+                        "render",
+                        lambda: store.run_render(
                             worker,
                             job_id=job_id,
                             face_overrides_obj=face_overrides_obj,
                             nle_bundle=nle_bundle,
                             enable_subtitles=not no_subtitles,
                             burn_subtitles=burn_subtitles,
-                        )
+                        ),
+                        background=background,
+                    )
 
                 elif clean == "/rpc":
                     body = json.loads(self._read_body_bytes())

@@ -31,7 +31,7 @@ Ask your agent to include a **DaVinci Resolve / Premiere Pro timeline** if you w
 
 ### Manual use (without a coding agent)
 
-You can also start the local GPU container and call the HTTP API (`/v1/jobs/prepare`, `/v1/jobs/<id>/voice`, `/v1/jobs/<id>/render`) with `curl`. You then write the translated and timed script (`dub_script.vtt`) yourself.
+Start the GPU container and open `http://127.0.0.1:8080` in a browser:
 
 ```bash
 docker run -d --rm --name libredub-worker --gpus all \
@@ -40,16 +40,22 @@ docker run -d --rm --name libredub-worker --gpus all \
   ghcr.io/hectorrguez/libredub:latest
 ```
 
-After the voice step, open `http://127.0.0.1:8080` in a browser. LibreDub matches most speakers to their faces itself. The page asks only about the ones it is unsure of: click the face, then render the video. With a rented GPU, the SSH tunnel in [`AGENTS.md`](AGENTS.md) gives you the same address.
+1. **Upload the video.** LibreDub writes down what is said, and when.
+2. **Type the translation** next to each line and choose who speaks it. You write the translation yourself: LibreDub does not translate.
+3. **Make the voices** and listen to them with the video. Lines that are too long or too short for the original are marked.
+4. **Pick the unclear faces.** LibreDub matches most speakers to their faces itself, and asks only about the ones it is unsure of.
+5. **Render** and download the video.
+
+With a rented GPU, the SSH tunnel in [`AGENTS.md`](AGENTS.md) gives you the same address.
 
 <picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="assets/face-picker-still.webp" />
-  <img src="assets/face-picker.webp" width="100%" alt="Face picker: one speaker is already matched, the person clicks the face of the other one, and marks a speaker in the next shot as not visible" />
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/worker-page-still.webp" />
+  <img src="assets/worker-page.webp" width="100%" alt="The worker page: a person types the Spanish translation under two English lines, and then clicks the face of a speaker that LibreDub was unsure of" />
 </picture>
 
-<sub><a href="https://hectorrguez.github.io/libredub/#faces">Try it on the website</a> and see what a right and a wrong pick do to the dub. Shots from <a href="https://mango.blender.org">Tears of Steel</a>, (CC) Blender Foundation.</sub>
+<sub><a href="https://hectorrguez.github.io/libredub/#faces">Try the face step on the website</a> and see what a right and a wrong pick do to the dub. Shots from <a href="https://mango.blender.org">Tears of Steel</a>, (CC) Blender Foundation.</sub>
 
-See [`AGENTS.md`](AGENTS.md) for the exact HTTP endpoints, WebVTT cue format, and Vast.ai setup.
+The page uses the same HTTP API as the agents. See [`AGENTS.md`](AGENTS.md) for its endpoints, the WebVTT script format (`dub_script.vtt`), and the Vast.ai setup.
 
 ## Architecture
 
@@ -78,7 +84,7 @@ See [TECHNICAL_NOTES.md](TECHNICAL_NOTES.md) for voice cloning, lip-sync optimiz
 |---|---|
 | **Audio separation & transcription** | [python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator), [Resemble-Enhance](https://huggingface.co/ResembleAI/resemble-enhance), optional [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) |
 | **Face tracking** | [RetinaFace-PyTorch](https://github.com/yakhyo/retinaface-pytorch), [OC-SORT](https://github.com/noahcao/OC_SORT), [Light-ASD](https://github.com/Junhua-Liao/Light-ASD) |
-| **Direction** | Standard WebVTT (`dub_script.vtt`), authored manually or via [`AGENTS.md`](AGENTS.md) |
+| **Direction** | Standard WebVTT (`dub_script.vtt`), authored in the browser or via [`AGENTS.md`](AGENTS.md) |
 | **Voice cloning & synthesis** | [OpenVoiceV2](https://huggingface.co/myshell-ai/OpenVoiceV2) ([code](https://github.com/myshell-ai/OpenVoice)), [Fish Audio Drama 3](https://huggingface.co/fishaudio/drama-3) ([GGUF](https://huggingface.co/Jmica/Drama-3-GGUF) via [audio.cpp](https://github.com/0xShug0/audio.cpp)) |
 | **Lip-sync** | [TBDub](https://github.com/TaoLiveAIGC/TBDub) ([weights](https://huggingface.co/TaoLiveAIGC/TBDub)), [Wan2.2 VAE](https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B), [HuBERT](https://huggingface.co/facebook/hubert-large-ll60k), [SageAttention 2++](https://github.com/thu-ml/SageAttention) |
 

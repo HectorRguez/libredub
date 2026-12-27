@@ -238,6 +238,7 @@ def _flag_mismatched_takes(takes: Sequence[_Take], target_lang: str) -> list[dic
         entry: dict[str, object] = {
             "batch_index": b.index,
             "speaker_id": b.speaker_id,
+            "cues": [s.index + 1 for s in b.segments],
             "direction": direction,
             "target_s": target_s,
             "actual_s": t.duration_s,

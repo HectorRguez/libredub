@@ -14,14 +14,17 @@ import os
 import re
 import shutil
 import threading
+import traceback
 import uuid
 from email.parser import BytesHeaderParser
 from email.policy import default as email_default_policy
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
+from libredub.common.script_vtt import DubScriptPlan, parse_dub_script_vtt
 from libredub.config import Settings
 from libredub.gpu.client import GPUClient
+from libredub.stage3_voice.anchors import infer_speaker_gender
 from libredub.stages import FaceOverridesError, describe_unclear_faces, run_prepare_stage, run_render_stage, run_voice_stage
 
 _JOB_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -45,6 +48,16 @@ class JobError(Exception):
         super().__init__(message)
         self.status = int(status)
         self.message = str(message)
+
+
+def error_reply(exc: Exception) -> tuple[int, str]:
+    """HTTP status and message for a failed request. Prints the traceback when the caller is not to blame."""
+    if isinstance(exc, JobError):
+        return exc.status, exc.message
+    if isinstance(exc, (json.JSONDecodeError, UnicodeDecodeError)):
+        return 400, f"Invalid JSON: {exc}"
+    traceback.print_exception(exc)
+    return 500, f"{type(exc).__name__}: {exc}"
 
 
 def validate_job_id(job_id: Any) -> str:
@@ -127,6 +140,37 @@ def guess_content_type(path: Path) -> str:
     return guessed or "application/octet-stream"
 
 
+def _describe_script(plan: DubScriptPlan) -> dict[str, Any]:
+    speakers = dict.fromkeys(seg.speaker_id for seg in plan.segments)
+    return {
+        "source_lang": plan.source_lang,
+        "target_lang": plan.target_lang,
+        "accent": plan.accent,
+        "speakers": [
+            {
+                "speaker_id": spk,
+                "voice": plan.speaker_casting.get(spk, ""),
+                "visual": plan.speaker_visuals.get(spk, ""),
+                "gender": infer_speaker_gender(plan.speaker_casting.get(spk, ""), plan.speaker_visuals.get(spk, "")),
+                "ref": plan.speaker_ref_windows.get(spk, []),
+            }
+            for spk in speakers
+        ],
+        "lines": [
+            {
+                "start_s": seg.start,
+                "end_s": seg.end,
+                "speaker_id": seg.speaker_id,
+                "source": seg.text,
+                "text": seg.translated_text,
+                "style": seg.delivery_style,
+                "energy_db": seg.energy_offset_db,
+            }
+            for seg in plan.segments
+        ],
+    }
+
+
 class JobStore:
     """Manages on-disk stateful job workspaces under `root_dir` (`/tmp/libredub_jobs`)."""
 
@@ -134,21 +178,50 @@ class JobStore:
         default_root = Path(os.environ.get("LIBREDUB_JOBS_DIR") or "/tmp/libredub_jobs")
         self.root_dir = (root_dir or default_root).resolve()
         self.root_dir.mkdir(parents=True, exist_ok=True)
-        self._busy: set[str] = set()
+        self._busy: dict[str, str] = {}  # job id -> the step that runs
         self._busy_lock = threading.Lock()
+        self._failed: dict[str, dict[str, str]] = {}  # job id -> the step that failed last, and why
 
     @contextlib.contextmanager
-    def exclusive(self, job_id: str) -> Iterator[None]:
+    def exclusive(self, job_id: str, step: str) -> Iterator[None]:
         """Refuse a second request for a job while one runs: both would write the same files."""
         jid = validate_job_id(job_id)
-        with self._busy_lock:
-            if jid in self._busy:
-                raise JobError(409, f"Job {jid} is still running an earlier request; try again when it has finished")
-            self._busy.add(jid)
+        self._claim(jid, step)
         try:
             yield
         finally:
-            self._busy.remove(jid)
+            del self._busy[jid]
+
+    def _claim(self, jid: str, step: str) -> None:
+        with self._busy_lock:
+            if jid in self._busy:
+                raise JobError(409, f"Job {jid} is still running an earlier request; try again when it has finished")
+            self._busy[jid] = step
+
+    def run_step(
+        self, job_id: str, step: str, work: Callable[[], dict[str, Any]], *, background: bool = False
+    ) -> dict[str, Any]:
+        """Run one step of a job. In the background it returns at once, and `describe_job` tells how the step goes."""
+        self._job_dir(job_id)
+        jid = validate_job_id(job_id)
+        self._claim(jid, step)
+        self._failed.pop(jid, None)
+
+        def run() -> dict[str, Any]:
+            try:
+                return work()
+            except Exception as exc:
+                if not background:
+                    raise
+                self._failed[jid] = {"step": step, "error": error_reply(exc)[1]}
+                return {}
+            finally:
+                del self._busy[jid]
+
+        if not background:
+            return run()
+        threading.Thread(target=run, daemon=True).start()
+        return {"ok": True, "job_id": jid, "state": step}
 
     def _job_dir(self, job_id: str) -> Path:
         jid = validate_job_id(job_id)
@@ -276,16 +349,66 @@ class JobStore:
             "files": self._file_urls(job_id, work_dir, paths),
         }
 
+    def _state(self, jdir: Path) -> str:
+        """How far a job is that runs no step: "new", "prepared", "voiced" or "rendered"."""
+        work_dir = jdir / "work"
+        voices, final = work_dir / "voice" / "voice_state.json", work_dir / "final_dubbed.mp4"
+        if voices.is_file():
+            # Voices made after the last render are not in that video.
+            is_rendered = final.is_file() and final.stat().st_mtime >= voices.stat().st_mtime
+            return "rendered" if is_rendered else "voiced"
+        return "prepared" if (work_dir / "prepare" / "state.json").is_file() else "new"
+
     def list_jobs(self) -> list[dict[str, Any]]:
-        """Every job, newest first. `ready` ones have voices, so a person can pick who speaks."""
+        """Every job, newest first."""
         found: list[tuple[float, dict[str, Any]]] = []
         for meta_p in self.root_dir.glob("*/job.json"):
             with contextlib.suppress(OSError, ValueError):  # deleted or still being written
                 video = Path(json.loads(meta_p.read_text(encoding="utf-8"))["source_video"]).name
-                ready = (meta_p.parent / "work" / "voice" / "voice_state.json").is_file()
                 created = meta_p.stat().st_mtime
-                found.append((created, {"job_id": meta_p.parent.name, "video": video, "created_at": round(created), "ready": ready}))
+                state = self._busy.get(meta_p.parent.name) or self._state(meta_p.parent)
+                found.append((created, {"job_id": meta_p.parent.name, "video": video, "created_at": round(created), "state": state}))
         return [job for _, job in sorted(found, key=lambda item: item[0], reverse=True)]
+
+    def describe_job(self, job_id: str) -> dict[str, Any]:
+        """The step that runs or how far a job is, and all that the page needs to edit its script."""
+        jid = validate_job_id(job_id)
+        running = self._busy.get(jid)  # read first: a step tells why it failed before it stops running
+        failed = None if running else self._failed.get(jid)
+        if running == "prepare":  # there is nothing to describe yet, and a failure deletes the job
+            return {"ok": True, "job_id": jid, "state": running, "failed": None, "script": None, "files": {}}
+        try:
+            jdir = self._job_dir(jid)
+        except JobError as exc:
+            # A failed prepare deletes its job, so this is where its caller finds out why.
+            if failed:
+                raise JobError(404, failed["error"]) from exc
+            raise
+        work_dir = jdir / "work"
+        state = running or self._state(jdir)
+        prepared: dict[str, Any] = {}
+        script: dict[str, Any] | None = None
+        if (state_p := work_dir / "prepare" / "state.json").is_file():
+            prepared = json.loads(state_p.read_text(encoding="utf-8"))
+            with contextlib.suppress(OSError, ValueError):  # none yet, or one that the voice step refused
+                script = _describe_script(parse_dub_script_vtt(work_dir / "dub_script.vtt"))
+        paths = {
+            "proxy_mp4": work_dir / "prepare" / "proxy.mp4",
+            "transcript_json": work_dir / "prepare" / "transcript.json",
+            "timing_report_json": work_dir / "voice" / "timing_report.json",
+            "dubbed_audio_wav": work_dir / "dubbed_audio.wav",
+            "final_dubbed_mp4": work_dir / "final_dubbed.mp4" if state == "rendered" else None,
+        }
+        return {
+            "ok": True,
+            "job_id": jid,
+            "state": state,
+            "failed": failed,
+            "duration_s": prepared.get("duration_s"),
+            "speech_windows": prepared.get("speech_windows"),
+            "script": script,
+            "files": self._file_urls(jid, work_dir, paths),
+        }
 
     def describe_faces(self, job_id: str) -> dict[str, Any]:
         """The unclear shots of a job, for the page where a person picks who speaks."""
