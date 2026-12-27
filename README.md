@@ -40,14 +40,14 @@ docker run -d --rm --name libredub-worker --gpus all \
   ghcr.io/hectorrguez/libredub:latest
 ```
 
-After the voice step, open `http://127.0.0.1:8080` in a browser. It plays each shot where LibreDub cannot tell who is speaking, lets you pick the face, and renders the video. With a rented GPU, the SSH tunnel in [`AGENTS.md`](AGENTS.md) gives you the same address.
+After the voice step, open `http://127.0.0.1:8080` in a browser. LibreDub matches most speakers to their faces itself. The page asks only about the ones it is unsure of: click the face, then render the video. With a rented GPU, the SSH tunnel in [`AGENTS.md`](AGENTS.md) gives you the same address.
 
-<p>
-  <img src="assets/face-picker-two-speakers.webp" width="49%" alt="Face picker showing two people in one shot, each speaker matched to their face" />
-  <img src="assets/face-picker-not-visible.webp" width="49%" alt="Face picker with one speaker matched to the visible face and the other marked as not visible" />
-</p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/face-picker-still.webp" />
+  <img src="assets/face-picker.webp" width="100%" alt="Face picker: one speaker is already matched, the person clicks the face of the other one, and marks a speaker in the next shot as not visible" />
+</picture>
 
-<sub>Shots from <a href="https://mango.blender.org">Tears of Steel</a>, (CC) Blender Foundation.</sub>
+<sub><a href="https://hectorrguez.github.io/libredub/#faces">Try it on the website</a> and see what a right and a wrong pick do to the dub. Shots from <a href="https://mango.blender.org">Tears of Steel</a>, (CC) Blender Foundation.</sub>
 
 See [`AGENTS.md`](AGENTS.md) for the exact HTTP endpoints, WebVTT cue format, and Vast.ai setup.
 

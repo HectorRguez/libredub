@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400..600&family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=37">
+  <link rel="stylesheet" href="styles.css?v=38">
 </head>
 <body>
   <div class="ambient" aria-hidden="true"><i data-ambient></i></div>
@@ -40,6 +40,7 @@
 
       <div class="nav-links" data-nav>
         <a href="#pipeline">Pipeline</a>
+        <a href="#faces">Faces</a>
         <a href="#nle">Timeline</a>
         <a href="#samples">Samples</a>
       </div>
@@ -180,7 +181,36 @@
       </div>
     </section>
 
-    <!-- 3. Beyond MP4: editor-ready NLE export -->
+    <!-- 3. Match faces: pick who speaks in a real unclear shot and see that dub -->
+    <section id="faces" class="sec" aria-labelledby="faces-heading">
+      <header class="vh">
+        <h2 id="faces-heading">Not clear who speaks? <span>Pick the face.</span></h2>
+      </header>
+
+      <div class="sec-body">
+        <div class="faces glass-panel" data-faces>
+          <div class="stage stage--cinema">
+            <video class="is-on" data-take="original" src="faces/original.mp4" poster="faces/poster.webp" muted loop playsinline preload="none"></video>
+            <video data-take="face1" src="faces/face1.mp4" muted loop playsinline preload="none"></video>
+            <video data-take="face2" src="faces/face2.mp4" muted loop playsinline preload="none"></video>
+            <button class="face" type="button" data-pick="face1"><span>Face 1</span></button>
+            <button class="face" type="button" data-pick="face2"><span>Face 2</span></button>
+          </div>
+          <div class="faces-ask">
+            <div aria-live="polite">
+              <h3 data-faces-title>Who shouts “Abort!”?</h3>
+              <p data-faces-text>LibreDub asks only when it cannot tell. Pick a face to hear the dub.</p>
+            </div>
+            <div class="faces-picks">
+              <button type="button" data-pick="face1">Face 1</button>
+              <button type="button" data-pick="face2">Face 2</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Beyond MP4: editor-ready NLE export -->
     <section id="nle" class="sec" aria-labelledby="nle-heading">
       <header class="vh">
         <h2 id="nle-heading">Beyond MP4. <span>Open it in Resolve or Premiere.</span></h2>
@@ -307,7 +337,7 @@
       </div>
     </section>
 
-    <!-- 4. Samples & comparisons -->
+    <!-- 5. Samples & comparisons -->
     <section id="samples" class="sec" aria-labelledby="samples-heading">
       <header class="vh">
         <h2 id="samples-heading">Samples</h2>
@@ -337,6 +367,6 @@
     </p>
   </footer>
 
-  <script src="app.js?v=38" defer></script>
+  <script src="app.js?v=39" defer></script>
 </body>
 </html>

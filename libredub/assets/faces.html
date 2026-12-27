@@ -34,7 +34,7 @@ button:disabled{opacity:.4;cursor:default}
 #play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:0;background:rgba(8,9,16,.8);font-weight:600;pointer-events:none}
 .face{position:absolute;min-height:0;padding:0;border:2px solid rgba(255,255,255,.85);border-radius:8px;background:none;box-shadow:0 0 0 1px rgba(0,0,0,.5)}
 .face:disabled{opacity:1;pointer-events:none}
-.face:hover,.face.hint{background:rgba(255,255,255,.16)}
+.face:not(.on):is(:hover,.hint){background:rgba(255,255,255,.16)}
 .face.known{opacity:.5}
 .face.on{opacity:1;border-color:var(--accent)}
 .face span{position:absolute;left:-2px;bottom:100%;margin-bottom:3px;padding:1px 8px;border-radius:6px;background:#fff;color:#0b0c14;font-size:14px;font-weight:600;white-space:nowrap}
