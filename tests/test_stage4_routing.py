@@ -67,11 +67,11 @@ def test_unassigned_pairs_render_only_when_the_shot_has_one_face() -> None:
 
 
 def test_build_render_jobs_follow_the_dubbed_timing_and_speaker_track(tmp_path: Path) -> None:
-    raw = _clip([(0, 50)], [[2.0, -2.0]])
+    raw = _clip([(0, 100)], [[2.0, -2.0]])
     faces = {(0, "SPEAKER_00"): 0}
-    seg = _seg(0, "SPEAKER_00", 0.4, 0.8, placed_start=0.4, placed_end=1.2)
+    seg = _seg(0, "SPEAKER_00", 1.0, 1.4, placed_start=1.0, placed_end=1.8)
     jobs, _ = build_render_jobs(raw, [seg], faces, {"SPEAKER_00": tmp_path / "speaker_00_dry.wav"})
-    assert [(j["f0"], j["f1"], j["track_id"], j["audio_key"]) for j in jobs] == [(3, 37, 0, "speaker_00_dry.wav")]
+    assert [(j["f0"], j["f1"], j["track_id"], j["audio_key"]) for j in jobs] == [(18, 52, 0, "speaker_00_dry.wav")]
     assert jobs[0]["bboxes"] == [[0, 0, 50, 50]] * 34
     assert jobs[0]["fade_start"] and jobs[0]["fade_end"]
     # Tracks without landmarks omit the key
@@ -143,7 +143,7 @@ def test_padding_does_not_bleed_into_the_next_shot() -> None:
     raw = _clip([(0, 50), (50, 100)], [[2.0], [2.0]])
     segs = [_seg(0, "SPEAKER_00", 0.4, 1.95), _seg(1, "SPEAKER_01", 2.2, 3.6)]
     turns = build_speaker_render_turns(segs, total_frames=100, cut_indices=raw["cut_indices"])
-    assert [t["turns"] for t in turns] == [[[3, 50]], [[50, 97]]]
+    assert [t["turns"] for t in turns] == [[[0, 50]], [[50, 100]]]
 
     cands = build_shot_routing_candidates(raw, turns)
     assert _speakers_by_shot(cands) == {0: {"SPEAKER_00"}, 1: {"SPEAKER_01"}}
@@ -161,6 +161,14 @@ def test_padding_clamps_at_a_cut_the_line_touches_exactly() -> None:
     assert _turns_by_speaker([_seg(0, "A", 1.0, 3.0)], 100, [0, 50]) == {"A": [[18, 82]]}
 
 
+def test_short_leftover_at_the_edge_of_a_shot_is_rendered_too() -> None:
+    # Up to 12 frames between the padded line and the edge of its shot are covered on both sides, 13 are left as filmed.
+    assert _turns_by_speaker([_seg(0, "A", 2.8, 4.2)], 200, [0, 50, 124]) == {"A": [[50, 124]]}
+    assert _turns_by_speaker([_seg(0, "A", 2.84, 4.2)], 200, [0, 50, 126]) == {"A": [[63, 113]]}
+    # The first and last shot end at the edges of the video, also when no cuts are known.
+    assert _turns_by_speaker([_seg(0, "A", 0.6, 1.6)], 57, []) == {"A": [[0, 57]]}
+
+
 def test_merge_gap_does_not_bridge_a_reverse_angle_shot() -> None:
     # SPEAKER_00 talks in shots 0 and 2; the 0.8s reverse angle between them belongs to SPEAKER_01.
     raw = _clip([(0, 50), (50, 70), (70, 120)], [[2.0], [2.0], [2.0]])
@@ -169,7 +177,7 @@ def test_merge_gap_does_not_bridge_a_reverse_angle_shot() -> None:
         _seg(1, "SPEAKER_01", 2.1, 2.7),
         _seg(2, "SPEAKER_00", 2.9, 4.0),
     ]
-    assert _turns_by_speaker(segs, 120, raw["cut_indices"])["SPEAKER_00"] == [[5, 50], [70, 107]]
+    assert _turns_by_speaker(segs, 120, raw["cut_indices"])["SPEAKER_00"] == [[0, 50], [70, 107]]
 
     turns = build_speaker_render_turns(segs, total_frames=120, cut_indices=raw["cut_indices"])
     cands = build_shot_routing_candidates(raw, turns)
@@ -182,7 +190,7 @@ def test_merge_gap_does_not_bridge_a_reverse_angle_shot() -> None:
 
 def test_merge_gap_still_joins_turns_inside_one_shot() -> None:
     segs = [_seg(0, "A", 0.5, 1.0), _seg(1, "A", 1.8, 2.4)]
-    assert _turns_by_speaker(segs, 100, [0, 90]) == {"A": [[5, 67]]}
+    assert _turns_by_speaker(segs, 100, [0, 90]) == {"A": [[0, 67]]}
     # The source spans stay apart: they only merge across gaps of up to 5 frames.
     turns = build_speaker_render_turns(segs, total_frames=100, cut_indices=[0, 90])
     assert turns[0]["src_turns"] == [[12, 25], [45, 60]]

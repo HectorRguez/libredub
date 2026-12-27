@@ -31,6 +31,10 @@ CROSSTALK_MIN_FRAMES = 6
 # frames count) is a cue timing error, not speech in that shot.
 MIN_CUT_CROSSING_FRAMES = 6
 
+# When this few frames (0.5s at 25 fps) are left between a padded turn and the edge of its shot, they are rendered too.
+# Otherwise the shot opens or ends on a flash of the original mouth movement.
+SHOT_EDGE_FRAMES = 12
+
 
 def build_render_jobs(
     raw_tracks: dict,
@@ -89,7 +93,8 @@ def build_speaker_render_turns(
         evaluates strictly over original spoken frames (never padded silent tails).
 
     With `cut_indices` (first frame of each shot), padding stops at the cuts around the speech itself and
-    gaps containing a cut are never bridged, so a turn only enters a shot the line really plays over.
+    gaps containing a cut are never bridged, so a turn only enters a shot the line really plays over. A turn
+    ending up to `SHOT_EDGE_FRAMES` away from the edge of its shot is extended to that edge.
     """
     grouped = group_segments_by_speaker(segments)
     gap_frames = int(round(merge_gap_s * FPS))
@@ -118,10 +123,10 @@ def build_speaker_render_turns(
             first_f = int(math.floor(s_sec * FPS + 1e-6))
             last_f = max(first_f, int(math.ceil(e_sec * FPS - 1e-6)) - 1)
             prev_cut, next_cut = bisect_right(cut_indices, first_f) - 1, bisect_right(cut_indices, last_f)
-            if prev_cut >= 0:
-                f0 = max(f0, cut_indices[prev_cut])
-            if next_cut < len(cut_indices):
-                f1 = min(f1, cut_indices[next_cut])
+            shot_start = cut_indices[prev_cut] if prev_cut >= 0 else 0
+            shot_end = cut_indices[next_cut] if next_cut < len(cut_indices) else total_frames
+            f0 = shot_start if f0 - shot_start <= SHOT_EDGE_FRAMES else f0
+            f1 = shot_end if shot_end - f1 <= SHOT_EDGE_FRAMES else f1
             if f1 > f0:
                 raw_turns.append((f0, f1))
 
