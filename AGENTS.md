@@ -14,9 +14,7 @@ Check for a local GPU first: `nvidia-smi --query-gpu=name,memory.total --format=
     -p 127.0.0.1:8080:8080 \
     -v "$HOME/.cache/libredub/models:/models" \
     ghcr.io/hectorrguez/libredub:latest
-  export LIBREDUB_WORKER_URL="http://127.0.0.1:8080" LIBREDUB_WORKER_TOKEN=""
   ```
-  Wait until `curl -sf "$LIBREDUB_WORKER_URL/health"` returns `{"ok": true}`.
 
 - **No local GPU (Vast.ai):**
   1. If `vastai` is missing or `~/.config/vastai/vast_api_key` does not exist, ask the user to create a [vast.ai](https://cloud.vast.ai) account, add credit, and run locally (never paste keys into chat):
@@ -27,28 +25,33 @@ Check for a local GPU first: `nvidia-smi --query-gpu=name,memory.total --format=
      ```bash
      vastai search offers 'verified=true rentable=true compute_cap>=860 cuda_vers>=12.8 gpu_ram>=16 disk_space>=65 inet_down>=500 direct_port_count>=1 geolocation!=CN num_gpus=1' -o 'dph_total+' --limit 5
      ```
-  3. Launch once approved (omit `--ssh`/`--jupyter`/`--direct` and put `--args` as the **very last token**—any extra CLI flags like `--raw` must come *before* `--args`, otherwise Vast forwards them to the container entrypoint):
+  3. Launch once approved. The worker listens only inside the instance and is not exposed to the internet:
      ```bash
-     export LIBREDUB_WORKER_TOKEN="$(openssl rand -hex 24)"
      vastai create instance <OFFER_ID> --image ghcr.io/hectorrguez/libredub:latest \
-       --disk 65 --cancel-unavail \
-       --env "-p 8080:8080 -e LIBREDUB_WORKER_TOKEN=$LIBREDUB_WORKER_TOKEN" --args
+       --disk 65 --cancel-unavail --ssh --direct \
+       --onstart-cmd 'cd /app && /opt/venv/bin/python -m libredub.gpu.server > /proc/1/fd/1 2>&1 &'
      ```
-  4. Poll `vastai show instances --raw` until `actual_status == "running"`, set `LIBREDUB_WORKER_URL="http://<public_ipaddr>:<ports['8080/tcp'][0]['HostPort']>"`, and verify `curl -sf "$LIBREDUB_WORKER_URL/health"` returns `{"ok": true}`.
+  4. Poll `vastai show instances --raw` until `actual_status == "running"`, then open an encrypted SSH tunnel to it (retry for up to a minute while SSH starts; run the last command again if the connection drops):
+     ```bash
+     [ -f ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
+     vastai attach ssh <CONTRACT_ID> "$(cat ~/.ssh/id_ed25519.pub)"
+     ssh -fN -L 8080:127.0.0.1:8080 -o StrictHostKeyChecking=accept-new -o ExitOnForwardFailure=yes \
+       -o ServerAliveInterval=30 "$(vastai ssh-url <CONTRACT_ID>)"
+     ```
   5. **Billing safety (mandatory):** record `contract_id` and **ALWAYS destroy the instance** (`--yes` avoids interactive prompts) as soon as outputs are downloaded or on abort:
      ```bash
      vastai destroy instance <CONTRACT_ID> --yes && vastai show instances --raw
      ```
 
-Pass `AUTH=(-H "Authorization: Bearer ${LIBREDUB_WORKER_TOKEN:-}")` on every `curl` request below. Note: `/prepare`, `/voice`, and `/render` are synchronous and can take **2–15 min** (especially on first cold-start model download or 16 GB GPUs)—check `vastai logs <CONTRACT_ID>` for progress instead of retrying prematurely.
+Either way the worker is now at `http://127.0.0.1:8080`. Set `LIBREDUB_WORKER_URL="http://127.0.0.1:8080"` and wait until `curl -sf "$LIBREDUB_WORKER_URL/health"` returns `{"ok": true}`. Note: `/prepare`, `/voice`, and `/render` are synchronous and can take **2–15 min** (especially on first cold-start model download or 16 GB GPUs)—check `vastai logs <CONTRACT_ID>` for progress instead of retrying prematurely.
 
 ## 1. Prepare (`POST /v1/jobs/prepare`)
 
 - **If you can natively inspect video/audio files:** skip Whisper, upload once, and download + inspect `files.proxy_mp4`:
   ```bash
-  curl -sS --fail-with-body "${AUTH[@]}" -F "file=@<video>" -F "src=<src_lang>" "$LIBREDUB_WORKER_URL/v1/jobs/prepare"
+  curl -sS --fail-with-body -F "file=@<video>" -F "src=<src_lang>" "$LIBREDUB_WORKER_URL/v1/jobs/prepare"
   ```
-- **If you are text+image only:** add `-F "with_whisper=true"`, then download and inspect `files.transcript_json` and `files.contact_sheet_jpg` via `curl -sf "${AUTH[@]}" "$LIBREDUB_WORKER_URL<url>" -o <path>`. Fix phonetic proper-noun slips from context and restore laughs/reactions from `untranscribed_vocal_tails`.
+- **If you are text+image only:** add `-F "with_whisper=true"`, then download and inspect `files.transcript_json` and `files.contact_sheet_jpg` via `curl -sf "$LIBREDUB_WORKER_URL<url>" -o <path>`. Fix phonetic proper-noun slips from context and restore laughs/reactions from `untranscribed_vocal_tails`.
 
 Save the returned `job_id` as `JOB_ID` (the JSON also includes `speech_windows` and `shot_boundaries` to help align cue timestamps cleanly to cuts).
 
@@ -79,7 +82,7 @@ Rules:
 ## 3. Voice, Timing & Faces (`POST /v1/jobs/$JOB_ID/voice`)
 
 ```bash
-curl -sS --fail-with-body "${AUTH[@]}" --data-binary @dub_script.vtt "$LIBREDUB_WORKER_URL/v1/jobs/$JOB_ID/voice"
+curl -sS --fail-with-body --data-binary @dub_script.vtt "$LIBREDUB_WORKER_URL/v1/jobs/$JOB_ID/voice"
 ```
 
 - **Timing:** if `flagged_timing_count > 0`, download `files.timing_report_json` (which reports each flagged line's `voice_units_per_s` and `target_units`), tighten `"tighten"` lines and flesh out `"expand"` lines in `dub_script.vtt` (keeping vocal tags), then re-POST `/v1/jobs/$JOB_ID/voice` (unchanged lines and cloned voices are cached, but without a `ref:` an edited cue can change its speaker's voice).
@@ -92,9 +95,9 @@ curl -sS --fail-with-body "${AUTH[@]}" --data-binary @dub_script.vtt "$LIBREDUB_
 
 Add `?nle_bundle=true` if the user wants an editable DaVinci Resolve / Premiere Pro timeline (`timeline.otioz`), and `--data-binary @face_overrides.json` if written:
 ```bash
-curl -sS --fail-with-body "${AUTH[@]}" -X POST [--data-binary @face_overrides.json] "$LIBREDUB_WORKER_URL/v1/jobs/$JOB_ID/render[?nle_bundle=true]"
+curl -sS --fail-with-body -X POST [--data-binary @face_overrides.json] "$LIBREDUB_WORKER_URL/v1/jobs/$JOB_ID/render[?nle_bundle=true]"
 ```
 
-Download `files.final_dubbed_mp4` (and `files.timeline_otioz` if requested) via `curl -sf "${AUTH[@]}" "$LIBREDUB_WORKER_URL<url>" -o <out>`, then **immediately destroy any rented Vast.ai instance** (or `curl -sS --fail-with-body "${AUTH[@]}" -X DELETE "$LIBREDUB_WORKER_URL/v1/jobs/$JOB_ID"` on a kept-warm local container).
+Download `files.final_dubbed_mp4` (and `files.timeline_otioz` if requested) via `curl -sf "$LIBREDUB_WORKER_URL<url>" -o <out>`, then **immediately destroy any rented Vast.ai instance** (or `curl -sS --fail-with-body -X DELETE "$LIBREDUB_WORKER_URL/v1/jobs/$JOB_ID"` on a kept-warm local container).
 
 HDR sources (HLG, PQ) come out as SDR when a face is lip-synced, subtitles are burned in or the video is ProRes, which MP4 cannot hold.

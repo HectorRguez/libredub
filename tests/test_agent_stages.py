@@ -107,7 +107,8 @@ def test_agents_md_matches_cli_guide(capsys: pytest.CaptureFixture[str]) -> None
     assert cli_main(["guide"]) == 0
     assert capsys.readouterr().out == AGENT_GUIDE
     assert "vastai destroy instance <CONTRACT_ID> --yes" in agents_md
-    assert "--direct " not in agents_md
+    assert "-L 8080:127.0.0.1:8080" in agents_md
+    assert "0.0.0.0" not in agents_md
     languages = sorted({locale.split("-")[0] for locale in load_anchor_manifest()})
     assert f"Target languages (`tgt`): {', '.join(languages)}." in agents_md
 

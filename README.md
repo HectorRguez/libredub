@@ -40,7 +40,7 @@ docker run -d --rm --name libredub-worker --gpus all \
   ghcr.io/hectorrguez/libredub:latest
 ```
 
-After the voice step, open `http://127.0.0.1:8080` in a browser. It plays each shot where LibreDub cannot tell who is speaking, lets you pick the face, and renders the video.
+After the voice step, open `http://127.0.0.1:8080` in a browser. It plays each shot where LibreDub cannot tell who is speaking, lets you pick the face, and renders the video. With a rented GPU, the SSH tunnel in [`AGENTS.md`](AGENTS.md) gives you the same address.
 
 <p>
   <img src="assets/face-picker-two-speakers.webp" width="49%" alt="Face picker showing two people in one shot, each speaker matched to their face" />
