@@ -282,6 +282,12 @@ async function load() {
     await openJob()
   } catch (error) {
     if (error.status === 401) return askToken()
+    if (error.status === 404) {  // deleted, or it could not be prepared
+      history.replaceState(null, '', '#new')
+      info = null
+      show()
+      await openStart(false).catch(() => {})
+    }
     // The worker can be slow to answer while the GPU is busy.
     if (!error.status && (STEPS[info?.state] || !$('start').hidden)) timer = setTimeout(load, 5000)
     status(error.message, true)
@@ -316,6 +322,7 @@ async function openJob() {
   else if (draft.check && flagged) {
     openEditor()
     status(`${plural(flagged, 'line')} ${flagged === 1 ? 'does' : 'do'} not fit the time of the original. Fix what you like, then make the voices again, or continue as it is.`)
+    lineNodes[draft.lines.findIndex(line => line.flag)].scrollIntoView({ block: 'center' })
   } else if (info.state === 'rendered' && !draft.check) await openResult()
   else await openFaces()
   if (info.failed) status(info.failed.error, true)
@@ -452,10 +459,16 @@ const readScript = script => ({
 const newSpeaker = id => ({ id, name: '', voice: '', gender: '', ref: [] })
 const newLine = (start, end, source = '') => ({ start, end, speaker: '', source, text: '', style: '', energy: 0 })
 
+// Whisper pads its words with silence, so a voice could start before the lips move. The sound tells the real times.
+function trimToSpeech(start, end) {
+  const heard = info.speech_windows.filter(([from, to]) => Math.min(end, to) - Math.max(start, from) > .15)
+  return heard.length ? [Math.max(start, heard[0][0]), Math.min(end, heard.at(-1)[1])] : [start, end]
+}
+
 function draftFromVideo(transcript) {
   const lines = transcript
     ? [
-      ...transcript.segments.map(part => newLine(part.start, part.end, part.text)),
+      ...transcript.segments.map(part => newLine(...trimToSpeech(part.start, part.end), part.text)),
       ...transcript.untranscribed_vocal_tails.map(part => newLine(part.start_s, part.end_s)),
     ]
     : info.speech_windows.map(([start, end]) => newLine(start, end))
@@ -611,8 +624,10 @@ function drawLine(line, index) {
 
 function splitLine(line, inside, at) {
   const text = part => part.map(word => word.w).join(' ')
-  const second = { ...line, start: inside[at].start, source: text(inside.slice(at)), text: '' }
-  Object.assign(line, { end: Math.max(inside[at - 1].end, line.start + .1), source: text(inside.slice(0, at)) })
+  const [start, end] = trimToSpeech(inside[at].start, Math.max(line.end, inside[at].start + .1))
+  const second = { ...line, start, end, source: text(inside.slice(at)), text: '' }
+  line.end = trimToSpeech(line.start, Math.max(inside[at - 1].end, line.start + .1))[1]
+  line.source = text(inside.slice(0, at))
   delete line.flag
   delete second.flag
   draft.lines.push(second)
@@ -647,8 +662,9 @@ clip.onvolumechange = () => { if (!clip.muted) useNewVoices(false) }
 for (const button of $('sides').children) button.onclick = () => useNewVoices(Boolean(button.dataset.new))
 
 $('add').onclick = () => {
-  const start = Math.max(0, Math.min(clip.currentTime, info.duration_s - 1))
-  const line = newLine(start, Math.min(start + 2, info.duration_s))
+  const start = Math.max(0, Math.min(clip.currentTime, info.duration_s - .3))
+  const next = draft.lines.find(line => line.start >= start + .3)
+  const line = newLine(start, Math.min(start + 2, next ? next.start : info.duration_s))
   draft.lines.push(line)
   drawLines()
   lineNodes[draft.lines.indexOf(line)].querySelector('textarea').focus()
@@ -731,8 +747,19 @@ async function loadFaces() {
     }
   }
   for (const a of loaded.assignments) picks.set(JSON.stringify([a.shot_id, a.speaker_id]), a.track_id)
+  for (const shot of loaded.shots) {
+    // Forget an earlier pick of a face that now clearly belongs to another speaker.
+    const taken = shot.speakers.filter(speaker => speaker.guess != null && isSure(shot, speaker)).map(speaker => speaker.guess)
+    for (const speaker of shot.speakers) {
+      const key = keyOf(shot, speaker)
+      if (isSure(shot, speaker) || !taken.includes(picks.get(key))) continue
+      if ('guess' in speaker) picks.set(key, speaker.guess)
+      else picks.delete(key)
+    }
+  }
   job = loaded
-  shots = job.shots.filter(shot => shot.speakers.some(speaker => !('guess' in speaker)))
+  // Also shows a shot that is clear by now, but where the person once chose something else.
+  shots = job.shots.filter(shot => shot.speakers.some(speaker => !isSure(shot, speaker)))
 }
 
 async function openFaces() {
@@ -802,7 +829,12 @@ function openShot(index) {
 }
 
 function pick(speaker, trackId) {
-  picks.set(keyOf(shots[shotIndex], speaker), trackId)
+  const shot = shots[shotIndex]
+  // A face belongs to one person, so picking it for one speaker takes it from the other.
+  for (const other of shot.speakers) {
+    if (trackId !== null && picks.get(keyOf(shot, other)) === trackId) picks.delete(keyOf(shot, other))
+  }
+  picks.set(keyOf(shot, speaker), trackId)
   refresh()
 }
 

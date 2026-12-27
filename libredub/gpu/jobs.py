@@ -350,11 +350,9 @@ class JobStore:
         }
 
     def _state(self, jdir: Path) -> str:
-        """The step that runs ("prepare", "voice", "render"), or how far the job is ("prepared", "voiced", "rendered")."""
+        """How far a job is that runs no step: "new", "prepared", "voiced" or "rendered"."""
         work_dir = jdir / "work"
         voices, final = work_dir / "voice" / "voice_state.json", work_dir / "final_dubbed.mp4"
-        if running := self._busy.get(jdir.name):
-            return running
         if voices.is_file():
             # Voices made after the last render are not in that video.
             is_rendered = final.is_file() and final.stat().st_mtime >= voices.stat().st_mtime
@@ -368,14 +366,17 @@ class JobStore:
             with contextlib.suppress(OSError, ValueError):  # deleted or still being written
                 video = Path(json.loads(meta_p.read_text(encoding="utf-8"))["source_video"]).name
                 created = meta_p.stat().st_mtime
-                state = self._state(meta_p.parent)
+                state = self._busy.get(meta_p.parent.name) or self._state(meta_p.parent)
                 found.append((created, {"job_id": meta_p.parent.name, "video": video, "created_at": round(created), "state": state}))
         return [job for _, job in sorted(found, key=lambda item: item[0], reverse=True)]
 
     def describe_job(self, job_id: str) -> dict[str, Any]:
-        """How far a job is, and all that the page needs to edit its script."""
+        """The step that runs or how far a job is, and all that the page needs to edit its script."""
         jid = validate_job_id(job_id)
-        failed = self._failed.get(jid)
+        running = self._busy.get(jid)  # read first: a step tells why it failed before it stops running
+        failed = None if running else self._failed.get(jid)
+        if running == "prepare":  # there is nothing to describe yet, and a failure deletes the job
+            return {"ok": True, "job_id": jid, "state": running, "failed": None, "script": None, "files": {}}
         try:
             jdir = self._job_dir(jid)
         except JobError as exc:
@@ -384,10 +385,10 @@ class JobStore:
                 raise JobError(404, failed["error"]) from exc
             raise
         work_dir = jdir / "work"
-        state = self._state(jdir)
+        state = running or self._state(jdir)
         prepared: dict[str, Any] = {}
         script: dict[str, Any] | None = None
-        if state != "prepare" and (state_p := work_dir / "prepare" / "state.json").is_file():
+        if (state_p := work_dir / "prepare" / "state.json").is_file():
             prepared = json.loads(state_p.read_text(encoding="utf-8"))
             with contextlib.suppress(OSError, ValueError):  # none yet, or one that the voice step refused
                 script = _describe_script(parse_dub_script_vtt(work_dir / "dub_script.vtt"))
