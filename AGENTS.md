@@ -31,7 +31,7 @@ Check for a local GPU first: `nvidia-smi --query-gpu=name,memory.total --format=
        --disk 65 --cancel-unavail --ssh --direct \
        --onstart-cmd 'cd /app && /opt/venv/bin/python -m libredub.gpu.server > /proc/1/fd/1 2>&1 &'
      ```
-  4. Poll `vastai show instances --raw` until `actual_status == "running"`, then open an encrypted SSH tunnel to it (retry for up to a minute while SSH starts; run the last command again if the connection drops):
+  4. Poll `vastai show instances --raw` until `actual_status == "running"`, then open an encrypted SSH tunnel to it (`Permission denied` is normal for the first minute, so retry; run the `ssh` command again if the connection drops):
      ```bash
      [ -f ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519
      vastai attach ssh <CONTRACT_ID> "$(cat ~/.ssh/id_ed25519.pub)"
