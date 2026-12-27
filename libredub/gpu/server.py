@@ -47,7 +47,6 @@ _JOB_VOICE_RE = re.compile(r"^/v1/jobs/([^/]+)/voice$")
 _JOB_RENDER_RE = re.compile(r"^/v1/jobs/([^/]+)/render$")
 _JOB_FILES_RE = re.compile(r"^/v1/jobs/([^/]+)/files/(.+)$")
 _JOB_FACES_RE = re.compile(r"^/v1/jobs/([^/]+)/faces$")
-_FACES_PAGE_RE = re.compile(r"^/jobs/[^/]+/faces$")
 _JOB_ITEM_RE = re.compile(r"^/v1/jobs/([^/]+)$")
 
 
@@ -140,7 +139,7 @@ def create_http_server(
     token: str = "",
     job_store: JobStore | None = None,
 ) -> ThreadingHTTPServer:
-    """Create the LibreDub HTTP server (`GET /health`, `/v1/jobs/*`, `/jobs/<id>/faces`, and `POST /rpc`)."""
+    """Create the LibreDub HTTP server (`GET /health`, `/v1/jobs/*`, the face page at `/`, and `POST /rpc`)."""
     store = job_store or JobStore()
 
     class _Handler(BaseHTTPRequestHandler):
@@ -205,7 +204,7 @@ def create_http_server(
             if clean == "/health":
                 self._send_json(200, {"ok": True, "status": "ready"})
                 return
-            if _FACES_PAGE_RE.match(clean):
+            if not clean:
                 # No token needed: the page holds no job data and asks for the token itself.
                 raw = _FACES_PAGE.read_bytes()
                 self.send_response(200)
@@ -215,11 +214,15 @@ def create_http_server(
                 self.end_headers()
                 self.wfile.write(raw)
                 return
-            if m_faces := _JOB_FACES_RE.match(clean):
+            m_faces = _JOB_FACES_RE.match(clean)
+            if m_faces or clean == "/v1/jobs":
                 if not self._check_auth():
                     return
                 try:
-                    out = store.describe_faces(urllib.parse.unquote(m_faces.group(1)))
+                    if m_faces:
+                        out = store.describe_faces(urllib.parse.unquote(m_faces.group(1)))
+                    else:
+                        out = {"ok": True, "jobs": store.list_jobs()}
                 except Exception as exc:
                     self._send_exception(exc)
                     return

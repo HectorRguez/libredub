@@ -582,11 +582,16 @@ def test_face_page_data_lists_unclear_shots_and_saved_choices(http_job_env) -> N
         voice = client.post(f"/v1/jobs/{job_id}/voice", content=SAMPLE_VTT.encode("utf-8"), headers=auth).json()
 
         # The page itself holds no job data; the data needs the token
-        page = client.get(voice["faces_page"])
+        assert voice["faces_page"] == f"/#{job_id}"
+        page = client.get("/")
         assert page.status_code == 200 and page.headers["Content-Type"].startswith("text/html")
         assert "frame-ancestors 'none'" in page.headers["Content-Security-Policy"]
-        assert client.get(faces_url).status_code == 401
+        assert client.get(faces_url).status_code == client.get("/v1/jobs").status_code == 401
         assert client.get("/v1/jobs/job_none/faces", headers=auth).status_code == 404
+
+        newer_id = client.post("/v1/jobs/prepare?filename=new.mp4", content=mp4_bytes, headers=auth).json()["job_id"]
+        jobs = client.get("/v1/jobs", headers=auth).json()["jobs"]
+        assert [(j["job_id"], j["video"], j["ready"]) for j in jobs] == [(newer_id, "new.mp4", False), (job_id, "input.mp4", True)]
 
         faces = client.get(faces_url, headers=auth).json()
         assert faces["frame_size"] == [320, 180] and faces["assignments"] == []

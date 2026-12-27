@@ -54,6 +54,10 @@ footer .main{margin-left:auto}
 #status{margin-top:14px}
 #result video{display:block;width:100%;max-height:70vh;margin:16px 0;border-radius:14px;background:#000}
 a.main{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:10px;background:var(--ink);color:#0b0c14;font-weight:600;text-decoration:none}
+#jobs a{display:flex;justify-content:space-between;gap:16px;margin-top:10px;padding:16px 18px;border:1px solid var(--hair);border-radius:14px;background:var(--panel);color:inherit;text-decoration:none}
+#jobs a:hover{border-color:var(--ink-2)}
+#jobs b{font-weight:600;overflow-wrap:anywhere}
+#jobs span{white-space:nowrap}
 #login form{display:flex;gap:10px;margin-top:14px}
 #login input{flex:1;min-width:0;min-height:44px;padding:0 12px;border:1px solid var(--hair);border-radius:10px;background:var(--panel)}
 @media (max-width:640px){
@@ -70,6 +74,8 @@ a.main{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;bor
     <p class="muted">This worker is protected. Enter its LIBREDUB_WORKER_TOKEN.</p>
     <form><input id="token" type="password" autocomplete="off" aria-label="Worker token" required><button class="main">Continue</button></form>
   </section>
+
+  <section id="jobs" hidden></section>
 
   <section id="picker" hidden>
     <div id="stage"><video id="video" playsinline></video><button id="play" tabindex="-1">Play with sound</button></div>
@@ -92,8 +98,8 @@ a.main{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;bor
 </main>
 <script>
 const $ = id => document.getElementById(id)
-const jobPath = '/v1' + location.pathname.replace(/\/faces\/?$/, '')
-const sections = ['login', 'picker', 'done', 'result']
+let jobPath
+const sections = ['login', 'jobs', 'picker', 'done', 'result']
 const video = $('video')
 let job, shotIndex = 0, faceButtons = [], speakerCards = []
 const picks = new Map()  // [shot_id, speaker_id] as JSON -> track_id, or null when not visible
@@ -132,9 +138,31 @@ async function request(url, options = {}) {
 // Videos are fetched rather than linked, because a <video> cannot send the token.
 const videoUrl = async path => URL.createObjectURL(await (await request(path)).blob())
 
+// The id of the only video that is ready. Otherwise shows the list, or waits for the first one.
+async function findJob() {
+  const { jobs } = await (await request('/v1/jobs')).json()
+  const ready = jobs.filter(job => job.ready)
+  if (ready.length === 1) return ready[0].job_id
+  show('jobs')
+  if (!ready.length) {
+    status('No video is ready yet. This page opens it once its voices are done.')
+    setTimeout(load, 5000)
+    return
+  }
+  status('')
+  $('title').textContent = 'Choose a video'
+  $('jobs').replaceChildren(...ready.map(({ job_id, video, created_at }) => {
+    const time = new Date(created_at * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+    return el('a', { href: `#${job_id}` }, el('b', {}, video), el('span', { className: 'muted' }, time))
+  }))
+}
+
 async function load() {
-  status('Loading…')
   try {
+    const jobId = location.hash.slice(1) || await findJob()
+    if (!jobId) return
+    status('Loading…')
+    jobPath = `/v1/jobs/${jobId}`
     job = await (await request(`${jobPath}/faces`)).json()
     for (const a of job.assignments) picks.set(JSON.stringify([a.shot_id, a.speaker_id]), a.track_id)
     if (!job.shots.length) return finish()
@@ -292,6 +320,7 @@ $('login').querySelector('form').onsubmit = event => {
   show()
   load()
 }
+addEventListener('hashchange', () => location.reload())
 load()
 requestAnimationFrame(tick)
 </script>

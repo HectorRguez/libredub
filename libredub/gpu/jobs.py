@@ -272,9 +272,20 @@ class JobStore:
             "gpu_cost_usd": res["gpu_cost_usd"],
             "flagged_timing_count": res["flagged_timing_count"],
             "ambiguous_shots_count": res["ambiguous_shots_count"],
-            "faces_page": f"/jobs/{job_id}/faces",
+            "faces_page": f"/#{job_id}",
             "files": self._file_urls(job_id, work_dir, paths),
         }
+
+    def list_jobs(self) -> list[dict[str, Any]]:
+        """Every job, newest first. `ready` ones have voices, so a person can pick who speaks."""
+        found: list[tuple[float, dict[str, Any]]] = []
+        for meta_p in self.root_dir.glob("*/job.json"):
+            with contextlib.suppress(OSError, ValueError):  # deleted or still being written
+                video = Path(json.loads(meta_p.read_text(encoding="utf-8"))["source_video"]).name
+                ready = (meta_p.parent / "work" / "voice" / "voice_state.json").is_file()
+                created = meta_p.stat().st_mtime
+                found.append((created, {"job_id": meta_p.parent.name, "video": video, "created_at": round(created), "ready": ready}))
+        return [job for _, job in sorted(found, key=lambda item: item[0], reverse=True)]
 
     def describe_faces(self, job_id: str) -> dict[str, Any]:
         """The unclear shots of a job, for the page where a person picks who speaks."""
