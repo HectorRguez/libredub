@@ -1,0 +1,935 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LibreDub</title>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#05060c;--panel:#10111b;--ink:#f5f5f7;--ink-2:rgba(235,236,245,.72);--hair:rgba(255,255,255,.12);
+  --accent:#a9a7f7;--bad:#ff9d94;--warn:#f3c26b;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.45 -apple-system,BlinkMacSystemFont,"Inter",system-ui,sans-serif}
+main{max-width:920px;margin:0 auto;padding:28px 20px 56px}
+main:has(#editor:not([hidden])){max-width:1160px}
+h1{margin:0;font-size:24px;font-weight:600;letter-spacing:-.015em}
+p{margin:0}
+.muted{color:var(--ink-2)}
+.error{color:var(--bad)}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:16px}
+#count{white-space:nowrap;font-variant-numeric:tabular-nums}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+button,input,select,textarea{font:inherit;color:inherit}
+input:not([type=range]),select,textarea{min-height:44px;padding:0 12px;border:1px solid var(--hair);border-radius:10px;background:var(--panel)}
+select{cursor:pointer}
+button{min-height:44px;padding:0 18px;border:1px solid var(--hair);border-radius:10px;background:rgba(255,255,255,.06);cursor:pointer}
+button:hover{background:rgba(255,255,255,.12)}
+button.main{border-color:transparent;background:var(--ink);color:#0b0c14;font-weight:600}
+button.main:hover{background:#fff}
+button:disabled{opacity:.4;cursor:default}
+button.plain{padding:0 4px;border:0;background:none;color:var(--ink-2);font-size:14px;text-decoration:underline;text-underline-offset:3px}
+button.plain:hover{color:var(--ink)}
+.missing{border-color:var(--bad)!important}
+
+nav{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 20px -12px}
+nav button{padding:0 12px;border:0;background:none;color:var(--ink-2)}
+nav button[aria-current]{color:var(--ink);font-weight:600}
+#start form{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;max-width:640px;margin-top:4px}
+#start label{display:grid;gap:6px}
+#start .wide{grid-column:1/-1}
+#file{padding:8px 12px}
+#file::file-selector-button{margin-right:12px;padding:4px 12px;border:0;border-radius:7px;background:rgba(255,255,255,.12);color:inherit;font:inherit;cursor:pointer}
+#jobs{max-width:640px;margin-top:32px}
+#jobs h2,#editor h2{margin:0 0 10px;font-size:16px;font-weight:600}
+progress{display:block;width:100%;max-width:640px;height:8px;margin-top:16px;accent-color:var(--accent)}
+
+#editor{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:28px;align-items:start}
+#side{position:sticky;top:20px;display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
+#clip{display:block;width:100%;border-radius:14px;background:#000}
+#sides{margin-top:8px}
+#cast>div{display:flex;gap:8px;margin-bottom:8px}
+#cast input{flex:1;width:0;min-width:0}
+#language{width:100%}
+.line{margin-bottom:12px;padding:12px 16px 14px;border:1px solid var(--hair);border-radius:14px;background:var(--panel)}
+.line.now{border-color:var(--ink-2)}
+.line input,.line select,.line textarea{background:var(--bg)}
+.line .bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.line .bar button{min-height:36px}
+.line .play{width:36px;padding:0;font-size:12px}
+.line .time{width:78px;min-height:36px;padding:0 6px;text-align:center;font-variant-numeric:tabular-nums}
+.line .bar select{min-height:36px;max-width:220px;margin-left:6px}
+.line .edit{margin-left:auto}
+.line q{display:block;margin:8px 0;color:var(--ink-2)}
+.line textarea{display:block;width:100%;padding:9px 12px;resize:none;field-sizing:content}
+.line .style{width:100%;min-height:36px;margin-top:6px;font-size:14px}
+.line .flag{margin-top:8px;color:var(--warn);font-size:14px}
+.line .words{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0}
+.line .words button{min-height:32px;padding:0 8px}
+.line .edit button{margin-left:10px}
+
+/* The stage takes the video's shape, so face boxes can be placed in percent. */
+#stage{position:relative;margin:0 auto;overflow:hidden;border-radius:14px;background:#000}
+#stage video{display:block;width:100%;height:100%;cursor:pointer}
+#play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:0;background:rgba(8,9,16,.8);font-weight:600;pointer-events:none}
+.face{position:absolute;min-height:0;padding:0;border:2px solid rgba(255,255,255,.85);border-radius:8px;background:none;box-shadow:0 0 0 1px rgba(0,0,0,.5)}
+.face:disabled{opacity:1;pointer-events:none}
+.face:not(.on):is(:hover,.hint){background:rgba(255,255,255,.16)}
+.face.known{opacity:.5}
+.face.on{opacity:1;border-color:var(--accent)}
+.face span{position:absolute;left:-2px;bottom:100%;margin-bottom:3px;padding:1px 8px;border-radius:6px;background:#fff;color:#0b0c14;font-size:14px;font-weight:600;white-space:nowrap}
+.face.below span{bottom:auto;top:100%;margin:3px 0 0}
+.face.inside span{bottom:auto;top:4px;left:4px}
+.face.on span{background:var(--accent)}
+#sound{position:absolute;right:10px;bottom:10px;z-index:1;display:flex;align-items:center;padding-right:14px;border-radius:22px;background:rgba(8,9,16,.8)}
+#mute{display:grid;place-items:center;width:44px;padding:0;border:0;border-radius:22px;background:none}
+#mute:hover{background:rgba(255,255,255,.14)}
+#volume{width:88px;height:44px;margin:0;accent-color:var(--ink);cursor:pointer}
+#sound.muted .waves,#sound:not(.muted) .cross{display:none}
+
+.who{margin-top:12px;padding:16px 18px;border:1px solid var(--hair);border-radius:14px;background:var(--panel);display:grid;grid-template-columns:1fr auto;gap:12px 24px;align-items:center}
+.who.talking{border-color:var(--ink-2)}
+.who h2{margin:0;font-size:16px;font-weight:600}
+.who h2 small{margin-left:6px;font-size:14px;font-weight:400;color:var(--ink-2)}
+.who q{display:block;margin-top:2px;color:var(--ink-2)}
+.sure{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:4px;padding-left:18px;color:var(--ink-2);font-size:14px}
+.choices{display:flex;flex-wrap:wrap;gap:8px}
+.choices button[aria-pressed=true]{border-color:var(--accent);background:var(--accent);color:#0b0c14;font-weight:600}
+.note{margin-top:12px;font-size:14px}
+.lead{margin-bottom:16px}
+footer{display:flex;gap:10px;margin-top:20px}
+footer .main{margin-left:auto}
+/* Stays in view, because the lines of a script can be much longer than the window. */
+#status{position:sticky;bottom:0;z-index:2;margin-top:6px;padding:10px 0;background:var(--bg)}
+#status:empty{display:none}
+#result video{display:block;width:100%;max-height:70vh;margin:16px 0;border-radius:14px;background:#000}
+a.main{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:10px;background:var(--ink);color:#0b0c14;font-weight:600;text-decoration:none}
+#jobs a{display:flex;justify-content:space-between;gap:16px;margin-bottom:10px;padding:16px 18px;border:1px solid var(--hair);border-radius:14px;background:var(--panel);color:inherit;text-decoration:none}
+#jobs a:hover{border-color:var(--ink-2)}
+#jobs b{font-weight:600;overflow-wrap:anywhere}
+#login form{display:flex;gap:10px;margin-top:14px}
+#login input{flex:1;min-width:0}
+@media (max-width:900px){
+  #editor{grid-template-columns:minmax(0,1fr)}
+  /* The video stays in view while the lines scroll. */
+  #side{display:contents}
+  #watch{position:sticky;top:0;z-index:2;order:-2;padding:8px 0;background:var(--bg)}
+  #clip{max-height:32vh}
+  #setup{order:-1}
+}
+@media (max-width:640px){
+  #start form{grid-template-columns:1fr}
+  .who{grid-template-columns:1fr}
+  footer{flex-wrap:wrap}
+  /* Phones have volume keys, so the small picture only gets the mute button. */
+  #volume{display:none}
+  #sound{right:6px;bottom:6px;padding:0}
+}
+</style>
+</head>
+<body>
+<main>
+  <nav aria-label="Steps" hidden>
+    <button data-step="start">Videos</button><button data-step="editor">Translation</button><button data-step="picker">Faces</button><button data-step="done">Render</button>
+  </nav>
+  <header><h1 id="title">LibreDub</h1><p id="count" class="muted"></p></header>
+
+  <section id="login" hidden>
+    <p class="muted">This worker is protected. Enter its LIBREDUB_WORKER_TOKEN.</p>
+    <form><input id="token" type="password" autocomplete="off" aria-label="Worker token" required><button class="main">Continue</button></form>
+  </section>
+
+  <section id="start" hidden>
+    <form>
+      <label class="wide">Video<input id="file" type="file" accept="video/*,.mkv" required></label>
+      <label>Spoken language<select id="from"></select></label>
+      <label>Translate into<select id="to" required></select></label>
+      <button id="upload" class="main wide">Upload video</button>
+    </form>
+    <div id="jobs" hidden><h2>Your videos</h2><div id="list"></div></div>
+  </section>
+
+  <section id="progress" hidden>
+    <p id="doing" class="muted"></p>
+    <progress id="bar"></progress>
+  </section>
+
+  <section id="editor" hidden>
+    <div>
+      <p class="muted lead">Type what each new voice should say. Tags such as &lt;laugh&gt;, &lt;sigh&gt;, &lt;gasp&gt; or &lt;whisper&gt; add how it sounds. A line without a translation stays silent.</p>
+      <div id="lines"></div>
+      <button id="add">Add a line at the current time</button>
+      <footer><button id="speak" class="main">Make the voices</button></footer>
+    </div>
+    <div id="side">
+      <div id="watch">
+        <video id="clip" controls playsinline></video>
+        <div id="sides" class="choices" role="group" aria-label="Sound" hidden><button data-new="">Original</button><button data-new="1">New voices</button></div>
+      </div>
+      <div id="setup">
+        <h2>Translate into</h2>
+        <p class="lead"><select id="language" aria-label="Translate into"></select></p>
+        <h2>Speakers</h2>
+        <div id="cast"></div>
+        <button id="person">Add a speaker</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="picker" hidden>
+    <div id="stage"><video id="video" playsinline></video><button id="play" tabindex="-1">Play with sound</button>
+      <div id="sound">
+        <button id="mute"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" d="M4.5 9.6h3l4.2-3.5v11.8l-4.2-3.5h-3z"/><path class="waves" d="M15.3 9.2a4 4 0 0 1 0 5.6M17.900 6.600a7.600 7.600 0 0 1 0 10.800"/><path class="cross" d="M15.800 9.600l4.800 4.800M20.600 9.600l-4.800 4.800"/></svg></button>
+        <input id="volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume">
+      </div>
+    </div>
+    <div id="speakers"></div>
+    <p class="muted note">Choose “Not visible” if the speaker is off screen or facing away, even when someone else is in the picture. The lips in that shot then stay as filmed.</p>
+    <footer><button id="back">Back</button><button id="next" class="main">Next shot</button></footer>
+  </section>
+
+  <section id="done" hidden>
+    <p id="summary" class="muted"></p>
+    <footer><button id="render" class="main">Render video</button></footer>
+  </section>
+
+  <section id="result" hidden>
+    <video id="final" controls playsinline></video>
+    <footer><a id="download" class="main" download="dubbed.mp4">Download video</a></footer>
+  </section>
+
+  <p id="status" role="status" class="muted">Loading…</p>
+</main>
+<script>
+const $ = id => document.getElementById(id)
+const sections = ['login', 'start', 'progress', 'editor', 'picker', 'done', 'result']
+const LANGUAGES = {
+  'ar-EG': 'Arabic', 'ca-ES': 'Catalan', 'zh-CN': 'Chinese', 'nl-NL': 'Dutch', 'en-US': 'English (American)',
+  'en-GB': 'English (British)', 'fr-FR': 'French', 'de-DE': 'German', 'hi-IN': 'Hindi', 'it-IT': 'Italian',
+  'ja-JP': 'Japanese', 'ko-KR': 'Korean', 'pl-PL': 'Polish', 'pt-BR': 'Portuguese (Brazil)', 'ru-RU': 'Russian',
+  'es-ES': 'Spanish (Spain)', 'es-419': 'Spanish (Latin America)', 'sv-SE': 'Swedish', 'tr-TR': 'Turkish',
+}
+const STATES = {
+  prepare: 'Preparing…', prepared: 'Needs its translation', voice: 'Making the voices…', voiced: 'Ready to render',
+  render: 'Rendering…', rendered: 'Finished',
+}
+const STEPS = {
+  prepare: ['Preparing the video', 'LibreDub separates the voices from the music, finds the faces and writes down what is said.'],
+  voice: ['Making the voices', 'LibreDub speaks your lines with the voices of the original.'],
+  render: ['Rendering the video', 'LibreDub moves the lips to match the new voices.'],
+}
+let jobPath, info, timer
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props)
+  node.append(...children)
+  return node
+}
+
+function show(name) {
+  for (const id of sections) $(id).hidden = id !== name
+  if (name !== 'editor') clip.pause()
+  if (name !== 'picker') video.pause()
+  if (name !== 'result') $('final').pause()
+  $('count').textContent = ''
+  const nav = document.querySelector('nav')
+  nav.hidden = !info || name === 'login'
+  for (const button of nav.children) {
+    const { step } = button.dataset
+    button.ariaCurrent = step === (name === 'result' ? 'done' : name) ? 'step' : null
+    button.disabled = step !== 'start' && (name === 'progress' || (step !== 'editor' && !hasVoices()))
+  }
+}
+
+function status(text, isError = false) {
+  $('status').textContent = text
+  $('status').className = isError ? 'error' : 'muted'
+}
+
+const authorization = () => {
+  const token = sessionStorage.getItem('token')
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
+function failure(httpStatus, body) {
+  return Object.assign(new Error(body?.error || `The worker answered with error ${httpStatus}`), { status: httpStatus })
+}
+
+async function request(url, options = {}) {
+  const response = await fetch(url, { ...options, headers: authorization() })
+  if (response.ok) return response
+  throw failure(response.status, await response.json().catch(() => null))
+}
+
+const json = async url => (await request(url)).json()
+// Videos are fetched rather than linked, because a <video> cannot send the token.
+const mediaUrl = async path => URL.createObjectURL(await (await request(path)).blob())
+let proxy
+const proxyUrl = () => proxy ??= mediaUrl(info.files.proxy_mp4)
+const hasVoices = () => ['voiced', 'rendered'].includes(info?.state)
+
+async function load() {
+  clearTimeout(timer)
+  const id = location.hash.slice(1)
+  try {
+    if (!id || id === 'new') return await openStart(!id)
+    jobPath = `/v1/jobs/${id}`
+    info = await json(jobPath)
+    await openJob()
+  } catch (error) {
+    if (error.status === 401) return askToken()
+    // The worker can be slow to answer while the GPU is busy.
+    if (!error.status && (STEPS[info?.state] || !$('start').hidden)) timer = setTimeout(load, 5000)
+    status(error.message, true)
+  }
+}
+
+function askToken() {
+  const wasWrong = sessionStorage.getItem('token')
+  sessionStorage.removeItem('token')
+  show('login')
+  $('token').value = ''
+  $('token').focus()
+  status(wasWrong ? 'That token was not accepted.' : '', true)
+}
+
+async function openJob() {
+  if (STEPS[info.state]) {
+    const [title, text] = STEPS[info.state]
+    show('progress')
+    $('title').textContent = title
+    $('doing').textContent = `${text} This can take several minutes, and longer the first time, while the models download. You can close this page and come back.`
+    $('bar').removeAttribute('value')
+    status('')
+    timer = setTimeout(load, 3000)
+    return
+  }
+  if (info.state === 'new') return status('This video was never prepared. Upload it again.', true)
+  job = null
+  await loadDraft()
+  const flagged = draft.lines.filter(line => line.flag).length
+  if (!hasVoices() || info.failed?.step === 'voice') openEditor()
+  else if (draft.check && flagged) {
+    openEditor()
+    status(`${plural(flagged, 'line')} ${flagged === 1 ? 'does' : 'do'} not fit the time of the original. Fix what you like, then make the voices again, or continue as it is.`)
+  } else if (info.state === 'rendered' && !draft.check) await openResult()
+  else await openFaces()
+  if (info.failed) status(info.failed.error, true)
+}
+
+const goTo = {
+  start: () => { location.hash = 'new' },
+  editor: () => openEditor(),
+  picker: () => openFaces(),
+  done: () => openRender(),
+}
+for (const button of document.querySelectorAll('nav button')) {
+  button.onclick = () => Promise.resolve(goTo[button.dataset.step]()).catch(error => status(error.message, true))
+}
+
+/* ---------- Start: upload a video, or open one ---------- */
+
+const option = (value, text) => el('option', { value, textContent: text })
+$('from').append(option('', 'Detect automatically'), ...Object.entries(LANGUAGES)
+  .filter(([code]) => !['en-GB', 'es-419'].includes(code))
+  .map(([code, name]) => option(code.split('-')[0], name.split(' (')[0])))
+$('to').append(option('', 'Choose a language'), ...Object.entries(LANGUAGES).map(([code, name]) => option(code, name)))
+
+async function openStart(mayOpenJob) {
+  const jobs = (await json('/v1/jobs')).jobs.filter(job => job.state !== 'new')
+  if ($('progress').hidden) {  // no upload is running
+    // The usual case with a coding agent: one video, and its voices are done.
+    if (mayOpenJob && jobs.length === 1 && ['voiced', 'rendered'].includes(jobs[0].state) && !$('file').files.length) {
+      return location.replace(`#${jobs[0].job_id}`)
+    }
+    if ($('start').hidden) {
+      show('start')
+      $('title').textContent = 'Dub a video'
+      status('')
+    }
+    $('jobs').hidden = !jobs.length
+    $('list').replaceChildren(...jobs.map(({ job_id, video, state }) =>
+      el('a', { href: `#${job_id}` }, el('b', {}, video), el('span', { className: 'muted' }, STATES[state]))))
+  }
+  timer = setTimeout(load, 5000)
+}
+
+function upload(event) {
+  event.preventDefault()
+  const form = new FormData()
+  form.append('file', $('file').files[0])
+  show('progress')
+  $('title').textContent = 'Uploading the video'
+  $('doing').textContent = 'Keep this page open until the upload is done.'
+  $('bar').value = 0
+  status('')
+  // fetch cannot tell how much it has sent
+  const xhr = new XMLHttpRequest()
+  xhr.open('POST', `/v1/jobs/prepare?${new URLSearchParams({ background: 1, with_whisper: 1, src: $('from').value })}`)
+  for (const [name, value] of Object.entries(authorization())) xhr.setRequestHeader(name, value)
+  xhr.upload.onprogress = ({ loaded, total }) => { $('bar').value = loaded / total }
+  const fail = message => {
+    show('start')
+    $('title').textContent = 'Dub a video'
+    status(message, true)
+  }
+  xhr.onerror = () => fail('The upload was interrupted. Check that the worker is still running.')
+  xhr.onload = () => {
+    let reply = null
+    try { reply = JSON.parse(xhr.response) } catch {}
+    if (!reply?.ok) return fail(failure(xhr.status, reply).message)
+    localStorage.setItem(`draft:${reply.job_id}`, JSON.stringify({ target: $('to').value }))
+    location.hash = reply.job_id
+  }
+  xhr.send(form)
+}
+$('start').querySelector('form').onsubmit = upload
+
+/* ---------- Editor: the script, line by line ---------- */
+
+// Lives in this browser until its voices are made, so that closing the page loses nothing.
+// { target, accent, source, cast: [{ id, name, voice, gender, ref }], base, check,
+//   lines: [{ start, end, speaker, source, text, style, energy, flag }] }
+let draft
+let words = []
+let lineNodes = []
+const clip = $('clip')
+
+const speakerOf = line => line.speaker || (draft.cast.length === 1 ? draft.cast[0].id : '')
+const spokenLines = ({ lines }) => lines.filter(line => line.text.trim()).sort((a, b) => a.start - b.start)
+
+function clock(seconds, digits = 1) {
+  const minutes = Math.floor(seconds / 60 + 1e-9)
+  return `${minutes}:${(seconds - 60 * minutes).toFixed(digits).padStart(digits + 3, '0')}`
+}
+
+function parseClock(text) {
+  if (!/^(\d+:){0,2}\d+([.,]\d+)?$/.test(text.trim())) return NaN
+  return text.trim().split(':').reduce((total, part) => 60 * total + Number(part.replace(',', '.')), 0)
+}
+
+// The WebVTT script of AGENTS.md
+function writeScript(draft) {
+  const plain = text => text.replace(/[ \t\r\n]+/g, ' ').trim().replaceAll('-->', '->').replaceAll('&', '&amp;')
+  const field = text => plain(text.replaceAll('|', '/'))
+  const time = seconds => {
+    const ms = Math.round(1000 * seconds)
+    const pad = (n, size = 2) => String(n).padStart(size, '0')
+    return `${pad(Math.floor(ms / 3600000))}:${pad(Math.floor(ms / 60000) % 60)}:${pad(Math.floor(ms / 1000) % 60)}.${pad(ms % 1000, 3)}`
+  }
+  const lines = spokenLines(draft)
+  const only = draft.cast.length === 1 ? draft.cast[0].id : ''
+  const ids = [...new Set(lines.map(line => line.speaker || only))]
+  const header = [draft.source && `src=${draft.source}`, `tgt=${draft.target}`, draft.accent && `accent=${field(draft.accent)}`]
+  const blocks = ['WEBVTT', ['NOTE libredub: v1', ...header.filter(Boolean)].join(' | ')]
+  for (const { id, name, voice, ref } of ids.map(id => draft.cast.find(speaker => speaker.id === id)).filter(Boolean)) {
+    const spans = ref.map(([start, end]) => `${time(start)}-${time(end)}`).join(', ')
+    const parts = [`NOTE speaker ${id}`, spans && `ref: ${spans}`, voice && `voice: ${field(voice)}`, name.trim() && `visual: ${field(name)}`]
+    blocks.push(parts.filter(Boolean).join(' | '))
+  }
+  lines.forEach((line, i) => {
+    const how = [line.style.trim() && `style: ${field(line.style)}`, line.energy && `energy: ${line.energy.toFixed(1)}dB`].filter(Boolean)
+    blocks.push([`NOTE source: ${field(line.source || line.text)}`, ...how.length ? [how.join(' | ')] : []].join('\n'))
+    blocks.push(`${i + 1}\n${time(line.start)} --> ${time(line.end)}\n<v ${line.speaker || only}>${plain(line.text)}</v>`)
+  })
+  return blocks.join('\n\n') + '\n'
+}
+
+const readScript = script => ({
+  target: script.target_lang,
+  accent: script.accent,
+  source: script.source_lang,
+  cast: script.speakers.map(({ speaker_id, voice, visual, gender, ref }) => ({ id: speaker_id, name: visual, voice, gender: voice ? gender : '', ref })),
+  lines: script.lines.map(line => ({
+    start: line.start_s, end: line.end_s, speaker: line.speaker_id, source: line.source, text: line.text, style: line.style, energy: line.energy_db,
+  })),
+})
+
+const newSpeaker = id => ({ id, name: '', voice: '', gender: '', ref: [] })
+const newLine = (start, end, source = '') => ({ start, end, speaker: '', source, text: '', style: '', energy: 0 })
+
+function draftFromVideo(transcript) {
+  const lines = transcript
+    ? [
+      ...transcript.segments.map(part => newLine(part.start, part.end, part.text)),
+      ...transcript.untranscribed_vocal_tails.map(part => newLine(part.start_s, part.end_s)),
+    ]
+    : info.speech_windows.map(([start, end]) => newLine(start, end))
+  lines.sort((a, b) => a.start - b.start)
+  const source = transcript && transcript.language !== 'auto' ? transcript.language : ''
+  return { target: '', accent: '', source, cast: [newSpeaker('SPEAKER_00')], lines: lines.filter(line => line.end > line.start) }
+}
+
+async function loadDraft() {
+  const { files, script } = info
+  const transcript = files.transcript_json ? await json(files.transcript_json) : null
+  words = transcript?.words ?? []
+  const saved = JSON.parse(localStorage.getItem(`draft:${info.job_id}`) || '{}')
+  const base = script ? writeScript(readScript(script)) : ''
+  // A script that did not come from this draft was sent by someone else later, such as a coding agent.
+  if (saved.lines && (!script || saved.base === base)) draft = saved
+  else {
+    draft = script ? readScript(script) : draftFromVideo(transcript)
+    draft.target ||= saved.target || ''
+    draft.base = base
+  }
+  if (!hasVoices() || writeScript(draft) !== draft.base) return
+  for (const line of draft.lines) delete line.flag
+  if (!files.timing_report_json) return
+  const spoken = spokenLines(draft)
+  for (const entry of (await json(files.timing_report_json)).flagged) {
+    const line = spoken[entry.cues?.[0] - 1]
+    if (line) line.flag = describeFlag(entry)
+  }
+}
+
+function describeFlag({ cues, direction, actual_s, target_s, current_units, target_units }) {
+  const unit = /^(ja|ko|zh)/.test(draft.target) ? 'character' : 'syllable'
+  const change = Math.round(Math.abs(current_units - target_units))
+  const lead = cues.length > 1 ? `Spoken in one go with the next ${cues.length > 2 ? `${cues.length - 1} lines` : 'line'}. ` : ''
+  const times = `the new voice takes ${actual_s.toFixed(1)} s, the original ${target_s.toFixed(1)} s.`
+  if (direction === 'tighten') return `${lead}Too long: ${times} ${change ? `Cut about ${plural(change, unit)}.` : 'Shorten it if you can.'}`
+  return `${lead}Too short: ${times} ${change ? `Add about ${plural(change, unit)}.` : 'Say a little more if you can.'}`
+}
+
+function save() {
+  localStorage.setItem(`draft:${info.job_id}`, JSON.stringify(draft))
+  const spoken = draft.lines.filter(line => line.source)
+  $('count').textContent = spoken.length ? `${spoken.filter(line => line.text.trim()).length} of ${plural(spoken.length, 'line')} translated` : ''
+  $('speak').textContent = !needsVoices() ? 'Continue' : hasVoices() ? 'Make the voices again' : 'Make the voices'
+}
+
+const needsVoices = () => !hasVoices() || info.failed?.step === 'voice' || writeScript(draft) !== draft.base
+
+function openEditor() {
+  show('editor')
+  status('')
+  $('title').textContent = 'Write the translation'
+  if (!clip.src) proxyUrl().then(url => { clip.src = url }, error => status(error.message, true))
+  const languages = Object.entries(LANGUAGES).map(([code, name]) => option(code, name))
+  if (!LANGUAGES[draft.target]) languages.unshift(option(draft.target, [draft.target, draft.accent].filter(Boolean).join(', ') || 'Choose a language'))
+  $('language').replaceChildren(...languages)
+  $('language').value = draft.target
+  $('sides').hidden = !hasVoices()
+  useNewVoices(false)
+  drawCast()
+}
+
+function drawCast() {
+  $('cast').replaceChildren(...draft.cast.map((speaker, i) => {
+    const name = el('input', { value: speaker.name, placeholder: `Speaker ${i + 1}`, ariaLabel: `Name of speaker ${i + 1}` })
+    name.oninput = () => {
+      speaker.name = name.value
+      for (const choice of document.querySelectorAll('#lines option')) if (choice.value === speaker.id) choice.textContent = nameOf(speaker)
+      save()
+    }
+    const voice = el('select', { ariaLabel: `Voice of speaker ${i + 1}` }, option('', 'Voice…'), option('m', 'Man'), option('f', 'Woman'))
+    voice.value = speaker.gender
+    voice.onchange = () => {
+      speaker.gender = voice.value
+      speaker.voice = { m: 'Male voice', f: 'Female voice' }[voice.value] ?? ''
+      voice.classList.remove('missing')
+      save()
+    }
+    const row = el('div', {}, name, voice)
+    row.dataset.speaker = speaker.id
+    if (draft.cast.length > 1) {
+      const remove = el('button', { className: 'plain', textContent: 'Remove', ariaLabel: `Remove ${nameOf(speaker)}` })
+      remove.onclick = () => {
+        draft.cast.splice(i, 1)
+        for (const line of draft.lines) if (line.speaker === speaker.id) line.speaker = ''
+        drawCast()
+      }
+      row.append(remove)
+    }
+    return row
+  }))
+  drawLines()
+}
+
+const nameOf = speaker => speaker.name.trim() || `Speaker ${draft.cast.indexOf(speaker) + 1}`
+
+function drawLines() {
+  draft.lines.sort((a, b) => a.start - b.start)
+  lineNodes = draft.lines.map(drawLine)
+  $('lines').replaceChildren(...lineNodes)
+  save()
+}
+
+function drawLine(line, index) {
+  const play = el('button', { className: 'play', textContent: '▶', ariaLabel: `Play line ${index + 1}`, onclick: () => playLine(line) })
+  const [start, end] = ['start', 'end'].map(edge => {
+    const input = el('input', { className: 'time', value: clock(line[edge], 2), ariaLabel: `${edge === 'start' ? 'Start' : 'End'} of line ${index + 1}` })
+    input.onchange = () => {
+      const changed = { ...line, [edge]: parseClock(input.value) }
+      if (changed.start < changed.end && changed.end <= info.duration_s + 1) line[edge] = changed[edge]
+      else status('A line must end after it starts, within the video. Write times like 1:04.25.', true)
+      input.value = clock(line[edge], 2)
+      save()
+    }
+    return input
+  })
+  const bar = el('div', { className: 'bar' }, play, start, '–', end)
+  if (draft.cast.length > 1) {
+    const who = el('select', { ariaLabel: `Speaker of line ${index + 1}` }, option('', 'Who speaks?'), ...draft.cast.map(speaker => option(speaker.id, nameOf(speaker))))
+    who.value = line.speaker
+    who.onchange = () => { line.speaker = who.value; who.classList.remove('missing'); save() }
+    bar.append(who)
+  }
+  const inside = words.filter(({ start, end }) => (start + end) / 2 >= line.start && (start + end) / 2 <= line.end)
+  const picks = el('div', { className: 'words', hidden: true }, el('span', { className: 'muted' }, 'Which word starts the second line?'), ...inside.slice(1).map((word, i) =>
+    el('button', { textContent: word.w, onclick: () => splitLine(line, inside, i + 1) })))
+  const edit = el('div', { className: 'edit' })
+  bar.append(edit)
+  if (line.source && inside.length > 1) {
+    edit.append(el('button', { className: 'plain', textContent: 'Split', ariaLabel: `Split line ${index + 1}`, onclick: () => { picks.hidden = !picks.hidden } }))
+  }
+  edit.append(el('button', {
+    className: 'plain',
+    textContent: 'Remove',
+    ariaLabel: `Remove line ${index + 1}`,
+    onclick: () => { draft.lines.splice(draft.lines.indexOf(line), 1); drawLines() },
+  }))
+  const text = el('textarea', { rows: 2, spellcheck: false, value: line.text, placeholder: 'Translation', ariaLabel: `Translation of line ${index + 1}` })
+  text.oninput = () => { line.text = text.value; save() }
+  text.onkeydown = event => {
+    if (event.key !== 'Enter' || event.isComposing) return
+    event.preventDefault()  // a line has no line breaks, so Enter goes on to the next one
+    lineNodes[lineNodes.indexOf(node) + 1]?.querySelector('textarea').focus()
+  }
+  const style = el('input', { className: 'style', value: line.style, placeholder: 'How it is said, such as “angry, shouting” (optional)', ariaLabel: `How line ${index + 1} is said` })
+  style.oninput = () => { line.style = style.value; save() }
+  const source = line.source ? el('q', {}, line.source) : el('p', { className: 'muted lead' }, 'No words were recognised here. It may be a laugh, a sigh or a breath.')
+  const node = el('div', { className: 'line' }, bar, source, picks, text, style)
+  if (line.flag) node.append(el('p', { className: 'flag' }, line.flag))
+  return node
+}
+
+function splitLine(line, inside, at) {
+  const text = part => part.map(word => word.w).join(' ')
+  const second = { ...line, start: inside[at].start, source: text(inside.slice(at)), text: '' }
+  Object.assign(line, { end: Math.max(inside[at - 1].end, line.start + .1), source: text(inside.slice(0, at)) })
+  delete line.flag
+  delete second.flag
+  draft.lines.push(second)
+  drawLines()
+}
+
+let stopAt = 0
+function playLine(line) {
+  clip.currentTime = line.start
+  clip.play().catch(() => {})
+  stopAt = line.end
+}
+
+// The new voices are a sound file of their own, which plays along with the video.
+const dubbed = new Audio()
+function useNewVoices(isNew) {
+  clip.muted = isNew
+  for (const button of $('sides').children) button.ariaPressed = String(Boolean(button.dataset.new) === isNew)
+  if (isNew && !dubbed.src) {
+    mediaUrl(info.files.dubbed_audio_wav).then(url => { dubbed.src = url; followClip() }, error => status(error.message, true))
+  }
+  followClip()
+}
+function followClip() {
+  if (!clip.muted || clip.paused || !dubbed.src) return dubbed.pause()
+  if (Math.abs(dubbed.currentTime - clip.currentTime) > .15) dubbed.currentTime = clip.currentTime
+  if (dubbed.paused) dubbed.play().catch(() => {})
+}
+for (const name of ['play', 'pause', 'seeked', 'timeupdate']) clip.addEventListener(name, followClip)
+// The volume control of the player unmutes the original.
+clip.onvolumechange = () => { if (!clip.muted) useNewVoices(false) }
+for (const button of $('sides').children) button.onclick = () => useNewVoices(Boolean(button.dataset.new))
+
+$('add').onclick = () => {
+  const start = Math.max(0, Math.min(clip.currentTime, info.duration_s - 1))
+  const line = newLine(start, Math.min(start + 2, info.duration_s))
+  draft.lines.push(line)
+  drawLines()
+  lineNodes[draft.lines.indexOf(line)].querySelector('textarea').focus()
+}
+$('person').onclick = () => {
+  let n = 0
+  while (draft.cast.some(({ id }) => id === `SPEAKER_${String(n).padStart(2, '0')}`)) n++
+  draft.cast.push(newSpeaker(`SPEAKER_${String(n).padStart(2, '0')}`))
+  drawCast()
+  $('cast').lastChild.querySelector('input').focus()
+}
+$('language').onchange = () => { draft.target = $('language').value; draft.accent = ''; save() }
+
+// Shows what is missing before the voices can be made. Returns whether all is there.
+function isComplete() {
+  const spoken = spokenLines(draft)
+  const point = (node, message) => {
+    node?.classList.add('missing')
+    node?.focus()
+    status(message, true)
+    return false
+  }
+  if (!spoken.length) return point(lineNodes[0]?.querySelector('textarea'), 'Write the translation of at least one line.')
+  if (!draft.target) return point($('language'), 'Choose the language of the translation.')
+  const nobody = spoken.find(line => !speakerOf(line))
+  if (nobody) return point(lineNodes[draft.lines.indexOf(nobody)].querySelector('select'), 'Choose who speaks this line.')
+  const voiceless = draft.cast.find(speaker => !speaker.voice && spoken.some(line => speakerOf(line) === speaker.id))
+  if (voiceless) {
+    const row = [...$('cast').children].find(node => node.dataset.speaker === voiceless.id)
+    return point(row.querySelector('select'), `Choose a man’s or a woman’s voice for ${nameOf(voiceless)}. LibreDub then gives it the sound of the original.`)
+  }
+  return true
+}
+
+$('speak').onclick = async () => {
+  try {
+    if (!needsVoices()) {
+      draft.check = false
+      save()
+      return await openFaces()
+    }
+    if (!isComplete()) return
+    $('speak').disabled = true
+    const script = writeScript(draft)
+    await request(`${jobPath}/voice?background=1`, { method: 'POST', body: script })
+    Object.assign(draft, { base: script, check: true })
+    for (const line of draft.lines) delete line.flag
+    save()
+    dubbed.removeAttribute('src')
+    await load()
+  } catch (error) {
+    status(error.message, true)
+  } finally {
+    $('speak').disabled = false
+  }
+}
+
+/* ---------- Faces: who speaks in the unclear shots ---------- */
+
+const video = $('video')
+let job, shots = [], shotIndex = 0, faceButtons = [], speakerCards = []
+const reopened = new Set()  // clear matches that the person wants to change
+const picks = new Map()  // [shot_id, speaker_id] as JSON -> track_id, or null when not visible
+
+const keyOf = (shot, speaker) => JSON.stringify([shot.shot_id, speaker.speaker_id])
+// LibreDub is sure of this speaker, so the page only says which face it matched.
+const isSure = (shot, speaker) => 'guess' in speaker && picks.get(keyOf(shot, speaker)) === speaker.guess && !reopened.has(keyOf(shot, speaker))
+const isSettled = shot => shot.speakers.every(speaker => picks.has(keyOf(shot, speaker)))
+
+async function loadFaces() {
+  if (job) return
+  const loaded = await json(`${jobPath}/faces`)
+  const chosen = new Map(picks)  // before new voices were made
+  picks.clear()
+  for (const shot of loaded.shots) {
+    for (const speaker of shot.speakers) {
+      const key = keyOf(shot, speaker)
+      if ('guess' in speaker) picks.set(key, speaker.guess)
+      if (chosen.has(key)) picks.set(key, chosen.get(key))
+    }
+  }
+  for (const a of loaded.assignments) picks.set(JSON.stringify([a.shot_id, a.speaker_id]), a.track_id)
+  job = loaded
+  shots = job.shots.filter(shot => shot.speakers.some(speaker => !('guess' in speaker)))
+}
+
+async function openFaces() {
+  await loadFaces()
+  if (!shots.length) return openRender()
+  if (!video.src) {
+    status('Loading…')
+    video.src = await proxyUrl()
+  }
+  const [w, h] = job.frame_size
+  $('stage').style.aspectRatio = `${w} / ${h}`
+  $('stage').style.maxWidth = `calc(56vh * ${w / h})`
+  openShot(Math.max(0, shots.findIndex(shot => !isSettled(shot))))
+}
+
+function openShot(index) {
+  shotIndex = index
+  const shot = shots[index]
+  show('picker')
+  status('')
+  $('title').textContent = 'Who is speaking?'
+  $('count').textContent = `Shot ${index + 1} of ${shots.length}`
+  for (const face of faceButtons) face.node.remove()
+  const asked = shot.speakers.filter(speaker => !isSure(shot, speaker))
+  const taken = shot.speakers.filter(speaker => !asked.includes(speaker)).map(speaker => speaker.guess)
+  // When the page asks about several speakers, a click on a face would not say whose face it is.
+  faceButtons = shot.faces.map((face, i) => {
+    const name = `Face ${i + 1}`
+    const node = el('button', { className: 'face', disabled: asked.length !== 1 || taken.includes(face.track_id), onclick: () => pick(asked[0], face.track_id) }, el('span', {}, name))
+    // The name goes above the box, or where there is room for it during the whole shot.
+    const margin = job.frame_size[1] * .1
+    if (face.boxes.some(box => box[1] < margin)) {
+      node.classList.add(face.boxes.some(box => box[3] > job.frame_size[1] - margin) ? 'inside' : 'below')
+    }
+    $('stage').append(node)
+    return { ...face, name, node }
+  })
+  speakerCards = [...asked, ...shot.speakers.filter(speaker => !asked.includes(speaker))].map(speaker => {
+    if (!asked.includes(speaker)) {
+      const face = faceButtons.find(face => face.track_id === speaker.guess)
+      const change = el('button', { className: 'plain', textContent: 'Change', onclick: () => { reopened.add(keyOf(shot, speaker)); openShot(shotIndex) } })
+      const text = `Already matched: ${speaker.visual || speaker.speaker_id} (${face ? face.name : 'not visible'})`
+      face?.node.classList.add('known')
+      return { speaker, buttons: [], node: el('div', { className: 'sure' }, text, change) }
+    }
+    const choices = [...faceButtons.filter(face => !taken.includes(face.track_id)).map(face => [face.name, face.track_id, face.node]), ['Not visible', null]]
+    const buttons = choices.map(([text, trackId, node]) => ({
+      trackId,
+      node: el('button', {
+        textContent: text,
+        onclick: () => pick(speaker, trackId),
+        onmouseenter: () => node?.classList.add('hint'),
+        onmouseleave: () => node?.classList.remove('hint'),
+      }),
+    }))
+    const name = el('h2', {}, speaker.visual || speaker.speaker_id)
+    if (speaker.visual) name.append(el('small', { textContent: speaker.speaker_id }))
+    const group = el('div', { className: 'choices', role: 'group', ariaLabel: `Face of ${speaker.visual || speaker.speaker_id}` }, ...buttons.map(b => b.node))
+    const lines = speaker.lines.map(line => el('q', { textContent: line.text }))
+    return { speaker, buttons, node: el('div', { className: 'who' }, el('div', {}, name, ...lines), group) }
+  })
+  $('speakers').replaceChildren(...speakerCards.map(card => card.node))
+  $('back').hidden = index === 0
+  refresh()
+  video.currentTime = shotStart(shot)
+  video.play().catch(() => {})  // browsers may want a click before they play sound
+}
+
+function pick(speaker, trackId) {
+  picks.set(keyOf(shots[shotIndex], speaker), trackId)
+  refresh()
+}
+
+function refresh() {
+  const shot = shots[shotIndex]
+  for (const { speaker, buttons } of speakerCards) {
+    const key = keyOf(shot, speaker)
+    for (const { trackId, node } of buttons) node.ariaPressed = String(picks.has(key) && picks.get(key) === trackId)
+  }
+  for (const face of faceButtons) {
+    const chosen = speakerCards.some(({ speaker, buttons }) => buttons.length && picks.get(keyOf(shot, speaker)) === face.track_id)
+    face.node.classList.toggle('on', chosen)
+  }
+  $('next').disabled = !isSettled(shot)
+  $('next').textContent = shotIndex + 1 < shots.length ? 'Next shot' : 'Finish'
+}
+
+const shotStart = shot => (shot.first_frame + .5) / job.fps
+const shotEnd = shot => (shot.end_frame - .5) / job.fps
+
+function tick() {
+  requestAnimationFrame(tick)
+  if (!$('editor').hidden) {
+    const now = clip.currentTime
+    if (stopAt && !clip.paused && now >= stopAt) {
+      if (now < stopAt + .5) clip.pause()
+      stopAt = 0
+    }
+    draft.lines.forEach((line, i) => lineNodes[i]?.classList.toggle('now', !clip.paused && now >= line.start && now < line.end))
+  }
+  if ($('picker').hidden) return
+  const shot = shots[shotIndex], [w, h] = job.frame_size
+  if (!video.seeking && (video.currentTime >= shotEnd(shot) || video.ended)) {
+    const wasEnded = video.ended
+    video.currentTime = shotStart(shot)
+    if (wasEnded) video.play()
+  }
+  const now = video.currentTime, frame = Math.floor(now * job.fps)
+  for (const face of faceButtons) {
+    const box = face.boxes[frame - face.first_frame]
+    face.node.hidden = !box
+    if (!box) continue
+    const [x0, y0, x1, y1] = box
+    Object.assign(face.node.style, {
+      left: `${100 * x0 / w}%`, top: `${100 * y0 / h}%`, width: `${100 * (x1 - x0) / w}%`, height: `${100 * (y1 - y0) / h}%`,
+    })
+  }
+  for (const { speaker, node } of speakerCards) {
+    node.classList.toggle('talking', speaker.lines.some(line => now >= line.start_s && now < line.end_s))
+  }
+  $('play').hidden = !video.paused
+}
+
+/* ---------- Render ---------- */
+
+async function openRender() {
+  await loadFaces()
+  show('done')
+  $('title').textContent = 'Ready to render'
+  const open = shots.filter(shot => !isSettled(shot)).length
+  $('render').disabled = Boolean(open)
+  $('summary').textContent = open
+    ? `Choose who speaks in ${plural(open, 'shot')} first.`
+    : shots.length
+      ? `You chose who speaks in ${plural(shots.length, 'shot')}. Rendering can take several minutes.`
+      : 'LibreDub could tell who speaks in every shot, so there is nothing to choose. Rendering can take several minutes.'
+  status(needsVoices() ? 'You changed the translation after these voices were made. Make the voices again to use the changes.' : '', true)
+}
+
+$('render').onclick = async () => {
+  const assignments = [...picks].map(([key, track_id]) => {
+    const [shot_id, speaker_id] = JSON.parse(key)
+    return { shot_id, speaker_id, track_id }
+  })
+  $('render').disabled = true
+  try {
+    await request(`${jobPath}/render?background=1`, { method: 'POST', body: JSON.stringify({ assignments }) })
+    draft.check = false
+    localStorage.setItem(`draft:${info.job_id}`, JSON.stringify(draft))
+    await load()
+  } catch (error) {
+    $('render').disabled = false
+    status(error.message, true)
+  }
+}
+
+async function openResult() {
+  status('Loading the finished video…')
+  URL.revokeObjectURL($('final').src)
+  $('final').src = $('download').href = await mediaUrl(info.files.final_dubbed_mp4)
+  show('result')
+  $('title').textContent = 'Your video is ready'
+  status('')
+}
+
+/* ---------- Sound of the shots, and the rest ---------- */
+
+video.onclick = () => video.paused ? video.play() : video.pause()
+let level = 1  // what "Unmute" goes back to
+$('volume').onchange = () => { level = video.volume || level }
+$('volume').oninput = () => {
+  video.volume = $('volume').value
+  video.muted = !video.volume
+}
+$('mute').onclick = () => {
+  video.muted = !video.muted
+  if (!video.muted) video.volume = level
+}
+video.onvolumechange = () => {
+  $('sound').className = video.muted ? 'muted' : ''
+  $('mute').ariaLabel = $('mute').title = video.muted ? 'Unmute' : 'Mute'
+  $('volume').value = video.muted ? 0 : video.volume
+  // The finished video starts with the same sound setting.
+  $('final').volume = video.volume
+  $('final').muted = video.muted
+}
+video.onvolumechange()
+$('back').onclick = () => openShot(shotIndex - 1)
+$('next').onclick = () => shotIndex + 1 < shots.length ? openShot(shotIndex + 1) : openRender()
+$('login').querySelector('form').onsubmit = event => {
+  event.preventDefault()
+  sessionStorage.setItem('token', $('token').value.trim())
+  load()
+}
+addEventListener('hashchange', () => location.reload())
+load()
+requestAnimationFrame(tick)
+</script>
+</body>
+</html>

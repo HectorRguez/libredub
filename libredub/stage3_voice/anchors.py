@@ -119,17 +119,11 @@ def resolve_anchor_locale(target_lang: str, accent: str = "") -> str:
 
 
 def infer_speaker_gender(casting: str = "", visual: str = "") -> str:
-    """Return `'f'` or `'m'` from speaker casting/visual descriptions (defaults to `'m'`)."""
-    blob = f"{casting} {visual}"
-    f_hits = len(_FEMALE_RE.findall(blob))
-    m_hits = len(_MALE_RE.findall(blob))
-    if f_hits > m_hits:
-        return "f"
-    if m_hits > f_hits:
-        return "m"
-    # Tie-breaker: check casting alone before visual
-    if _FEMALE_RE.search(casting or ""):
-        return "f"
+    """Return `'f'` or `'m'` from the voice description, or else from the visual one (defaults to `'m'`)."""
+    for text in (casting, visual):
+        f_hits, m_hits = len(_FEMALE_RE.findall(text)), len(_MALE_RE.findall(text))
+        if f_hits != m_hits:
+            return "f" if f_hits > m_hits else "m"
     return "m"
 
 

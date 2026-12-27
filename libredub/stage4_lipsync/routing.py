@@ -265,6 +265,7 @@ def guess_clear_speakers(shot: dict) -> dict[str, int | None]:
     """The speakers of an unclear shot whose own match is clear, so that a person is only asked about the others.
 
     When two speakers match the same face, only one that leads the other by `ASD_CLEAR_MARGIN` is clear.
+    Once every face belongs to such a speaker, the others are off screen or facing away.
     """
     speakers, tracks = shot["active_speakers"], shot["tracks"]
     if any(not tr.get("asd_scores") for tr in tracks) or any(
@@ -284,6 +285,8 @@ def guess_clear_speakers(shot: dict) -> dict[str, int | None]:
             guesses[spk] = None
         elif top >= ASD_ACTIVE_THRESH and all(sc <= ASD_SILENT_THRESH or top - sc >= ASD_CLEAR_MARGIN for sc in rivals):
             guesses[spk] = tid
+    if len(set(guesses.values()) - {None}) == len(tracks):
+        guesses = {spk: guesses.get(spk) for spk in scores}
     return guesses
 
 

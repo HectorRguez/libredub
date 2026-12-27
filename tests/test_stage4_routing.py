@@ -245,7 +245,7 @@ def test_crowd_shot_resolves_when_the_previous_speaker_only_bleeds_in() -> None:
     [
         # Scores of one face per row, first while SPEAKER_00 talks and then while SPEAKER_01 talks
         ([[3.4, 4.2], [1.6, -0.2]], False, {"SPEAKER_01": 0}),  # both match the first face, SPEAKER_01 clearly better
-        ([[4.7, 0.4]], False, {"SPEAKER_00": 0}),
+        ([[4.7, 0.4]], False, {"SPEAKER_00": 0, "SPEAKER_01": None}),  # the only face belongs to SPEAKER_00
         ([[2.0, 2.0]], False, {}),  # one face, no clear winner
         ([[0.0, -2.0]], False, {"SPEAKER_01": None}),  # SPEAKER_01 is clearly not on screen
         ([[3.4, 4.2], [1.6, -0.2]], True, {}),  # both talk at once
