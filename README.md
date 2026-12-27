@@ -12,7 +12,7 @@ See all demos and comparisons [here](https://hectorrguez.github.io/libredub/).
   </picture>
 </p>
 
-https://github.com/user-attachments/assets/553bb0de-3fac-430a-960d-9d0788e79b78
+https://github.com/user-attachments/assets/79452ec2-3fb3-49bc-a201-3ef7d15e019f
 
 ## Quickstart
 
