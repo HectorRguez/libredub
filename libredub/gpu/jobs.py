@@ -22,7 +22,7 @@ from typing import Any, Iterator
 
 from libredub.config import Settings
 from libredub.gpu.client import GPUClient
-from libredub.stages import FaceOverridesError, run_prepare_stage, run_render_stage, run_voice_stage
+from libredub.stages import FaceOverridesError, describe_unclear_faces, run_prepare_stage, run_render_stage, run_voice_stage
 
 _JOB_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -272,8 +272,30 @@ class JobStore:
             "gpu_cost_usd": res["gpu_cost_usd"],
             "flagged_timing_count": res["flagged_timing_count"],
             "ambiguous_shots_count": res["ambiguous_shots_count"],
+            "faces_page": f"/#{job_id}",
             "files": self._file_urls(job_id, work_dir, paths),
         }
+
+    def list_jobs(self) -> list[dict[str, Any]]:
+        """Every job, newest first. `ready` ones have voices, so a person can pick who speaks."""
+        found: list[tuple[float, dict[str, Any]]] = []
+        for meta_p in self.root_dir.glob("*/job.json"):
+            with contextlib.suppress(OSError, ValueError):  # deleted or still being written
+                video = Path(json.loads(meta_p.read_text(encoding="utf-8"))["source_video"]).name
+                ready = (meta_p.parent / "work" / "voice" / "voice_state.json").is_file()
+                created = meta_p.stat().st_mtime
+                found.append((created, {"job_id": meta_p.parent.name, "video": video, "created_at": round(created), "ready": ready}))
+        return [job for _, job in sorted(found, key=lambda item: item[0], reverse=True)]
+
+    def describe_faces(self, job_id: str) -> dict[str, Any]:
+        """The unclear shots of a job, for the page where a person picks who speaks."""
+        work_dir = self._job_dir(job_id) / "work"
+        try:
+            faces = describe_unclear_faces(work_dir)
+        except FileNotFoundError as exc:
+            raise JobError(409, f"Job {job_id} has no voices yet: post its script to /v1/jobs/{job_id}/voice first") from exc
+        files = self._file_urls(job_id, work_dir, {"proxy_mp4": work_dir / "prepare" / "proxy.mp4"})
+        return {"ok": True, "job_id": job_id, **faces, "files": files}
 
     def run_render(
         self,

@@ -36,9 +36,17 @@ from libredub.gpu.weights import ensure_all_weights
 from libredub.gpu.wire import _b64d, _b64e, _to_json_safe
 from libredub.gpu.worker import LibreDubWorker
 
+_FACES_PAGE = Path(__file__).parents[1] / "assets" / "faces.html"
+# The page is one file, talks only to this server, and nobody may frame it.
+_PAGE_CSP = (
+    "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src blob:; connect-src 'self'; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+
 _JOB_VOICE_RE = re.compile(r"^/v1/jobs/([^/]+)/voice$")
 _JOB_RENDER_RE = re.compile(r"^/v1/jobs/([^/]+)/render$")
 _JOB_FILES_RE = re.compile(r"^/v1/jobs/([^/]+)/files/(.+)$")
+_JOB_FACES_RE = re.compile(r"^/v1/jobs/([^/]+)/faces$")
 _JOB_ITEM_RE = re.compile(r"^/v1/jobs/([^/]+)$")
 
 
@@ -131,7 +139,7 @@ def create_http_server(
     token: str = "",
     job_store: JobStore | None = None,
 ) -> ThreadingHTTPServer:
-    """Create the LibreDub HTTP server (`GET /health`, `/v1/jobs/*`, and `POST /rpc`)."""
+    """Create the LibreDub HTTP server (`GET /health`, `/v1/jobs/*`, the face page at `/`, and `POST /rpc`)."""
     store = job_store or JobStore()
 
     class _Handler(BaseHTTPRequestHandler):
@@ -195,6 +203,30 @@ def create_http_server(
             clean = path.rstrip("/")
             if clean == "/health":
                 self._send_json(200, {"ok": True, "status": "ready"})
+                return
+            if not clean:
+                # No token needed: the page holds no job data and asks for the token itself.
+                raw = _FACES_PAGE.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.send_header("Content-Security-Policy", _PAGE_CSP)
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+            m_faces = _JOB_FACES_RE.match(clean)
+            if m_faces or clean == "/v1/jobs":
+                if not self._check_auth():
+                    return
+                try:
+                    if m_faces:
+                        out = store.describe_faces(urllib.parse.unquote(m_faces.group(1)))
+                    else:
+                        out = {"ok": True, "jobs": store.list_jobs()}
+                except Exception as exc:
+                    self._send_exception(exc)
+                    return
+                self._send_json(200, out)
                 return
             m_file = _JOB_FILES_RE.match(path)
             if m_file:

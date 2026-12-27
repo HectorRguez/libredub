@@ -11,6 +11,7 @@ from libredub.stage4_lipsync.routing import (
     build_shot_routing_candidates,
     build_speaker_render_turns,
     classify_shots_by_asd,
+    guess_clear_speakers,
     resolve_render_jobs,
 )
 from libredub.types import SpeechSegment
@@ -237,6 +238,27 @@ def test_crowd_shot_resolves_when_the_previous_speaker_only_bleeds_in() -> None:
     assigned, ambiguous, _ = classify_shots_by_asd(build_shot_routing_candidates(raw, turns))
     assert ambiguous == []
     assert assigned == {(0, "SPEAKER_01"): 0, (1, "SPEAKER_02"): 3}
+
+
+@pytest.mark.parametrize(
+    ("scores", "at_once", "expected"),
+    [
+        # Scores of one face per row, first while SPEAKER_00 talks and then while SPEAKER_01 talks
+        ([[3.4, 4.2], [1.6, -0.2]], False, {"SPEAKER_01": 0}),  # both match the first face, SPEAKER_01 clearly better
+        ([[4.7, 0.4]], False, {"SPEAKER_00": 0}),
+        ([[2.0, 2.0]], False, {}),  # one face, no clear winner
+        ([[0.0, -2.0]], False, {"SPEAKER_01": None}),  # SPEAKER_01 is clearly not on screen
+        ([[3.4, 4.2], [1.6, -0.2]], True, {}),  # both talk at once
+    ],
+)
+def test_unclear_shot_guesses_only_the_clear_speakers(scores: list, at_once: bool, expected: dict) -> None:
+    raw = _clip([(0, 100)], [[0.0] * len(scores)])
+    for track, (first, second) in zip(raw["shots"][0]["tracks"], scores, strict=True):
+        track["asd_scores"] = [first] * 43 + [second] * 57
+    segs = [_seg(0, "SPEAKER_00", 0.2, 1.6), _seg(1, "SPEAKER_01", *((0.2, 1.6) if at_once else (1.8, 3.6)))]
+    turns = build_speaker_render_turns(segs, total_frames=100, cut_indices=[0])
+    _, ambiguous, _ = classify_shots_by_asd(build_shot_routing_candidates(raw, turns))
+    assert guess_clear_speakers(ambiguous[0]) == expected
 
 
 def test_two_real_speakers_on_one_face_still_escalate() -> None:

@@ -29,9 +29,9 @@ Clone https://github.com/HectorRguez/libredub, read AGENTS.md, and dub film.mp4 
 
 Ask your agent to include a **DaVinci Resolve / Premiere Pro timeline** if you want an editable project (`timeline.otioz`, `timeline.otio`, or FCP7 XML) with the untouched original video on V1, per-shot lip-sync overlays on V2, and separate music/SFX and per-speaker dialogue tracks.
 
-### Direct Docker worker (no coding agent required)
+### Manual use (without a coding agent)
 
-Start the local GPU container and drive the HTTP API (`/v1/jobs/prepare`, `/v1/jobs/<id>/voice`, `/v1/jobs/<id>/render`) with `curl` and a standard WebVTT script (`dub_script.vtt`):
+You can also start the local GPU container and call the HTTP API (`/v1/jobs/prepare`, `/v1/jobs/<id>/voice`, `/v1/jobs/<id>/render`) with `curl`. You then write the translated and timed script (`dub_script.vtt`) yourself.
 
 ```bash
 docker run -d --rm --name libredub-worker --gpus all \
@@ -39,6 +39,15 @@ docker run -d --rm --name libredub-worker --gpus all \
   -v "$HOME/.cache/libredub/models:/models" \
   ghcr.io/hectorrguez/libredub:latest
 ```
+
+After the voice step, open `http://127.0.0.1:8080` in a browser. LibreDub matches most speakers to their faces itself. The page asks only about the ones it is unsure of: click the face, then render the video. With a rented GPU, the SSH tunnel in [`AGENTS.md`](AGENTS.md) gives you the same address.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="assets/face-picker-still.webp" />
+  <img src="assets/face-picker.webp" width="100%" alt="Face picker: one speaker is already matched, the person clicks the face of the other one, and marks a speaker in the next shot as not visible" />
+</picture>
+
+<sub><a href="https://hectorrguez.github.io/libredub/#faces">Try it on the website</a> and see what a right and a wrong pick do to the dub. Shots from <a href="https://mango.blender.org">Tears of Steel</a>, (CC) Blender Foundation.</sub>
 
 See [`AGENTS.md`](AGENTS.md) for the exact HTTP endpoints, WebVTT cue format, and Vast.ai setup.
 

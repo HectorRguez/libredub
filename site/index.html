@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400..600&family=Inter:opsz,wght@14..32,400..700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=37">
+  <link rel="stylesheet" href="styles.css?v=39">
 </head>
 <body>
   <div class="ambient" aria-hidden="true"><i data-ambient></i></div>
@@ -40,6 +40,7 @@
 
       <div class="nav-links" data-nav>
         <a href="#pipeline">Pipeline</a>
+        <a href="#faces">Faces</a>
         <a href="#nle">Timeline</a>
         <a href="#samples">Samples</a>
       </div>
@@ -94,10 +95,10 @@
   </section>
 
   <main>
-    <!-- 2. Pipeline: four stages taking turns on one GPU -->
+    <!-- 2. Pipeline: five steps taking turns on one GPU -->
     <section id="pipeline" class="sec" aria-labelledby="pipeline-heading">
       <header class="vh">
-        <h2 id="pipeline-heading">Four stages. <span>One 16 GB+ GPU.</span></h2>
+        <h2 id="pipeline-heading">Five steps. <span>One 16 GB+ GPU.</span></h2>
       </header>
 
       <div class="sec-body">
@@ -116,7 +117,7 @@
             </span>
           </div>
 
-          <ol class="pipe-flow" aria-label="Four-stage pipeline">
+          <ol class="pipe-flow" aria-label="Five-step pipeline">
             <li class="pstep">
               <div class="pcell"><svg class="pg" viewBox="0 0 200 120" aria-hidden="true"><rect class="pg-lane" x="24" y="20" width="152" height="24" rx="7"/><rect class="pg-lane" x="24" y="48" width="152" height="24" rx="7"/><rect class="pg-lane" x="24" y="76" width="152" height="24" rx="7"/><path class="k-a2" d="M33 29.5V34.5M38 25.9V38.1M43 23.9V40.1M48 23.9V40.1M53 25.9V38.1M58 29.5V34.5M63 30.5V33.5M68 30.5V33.5M73 30V34M78 27.1V36.9M83 25.4V38.6M88 25.4V38.6M93 27.1V36.9M98 30V34M103 30.5V33.5M108 28.5V35.5M113 24.4V39.6M118 24.4V39.6M123 28.5V35.5M128 30.5V33.5M133 30.5V33.5M138 29.9V34.1M143 27.4V36.6M148 27.4V36.6M153 29.9V34.1M158 30.5V33.5M163 30.5V33.5"/><path class="k-a1" d="M33 53.7V66.3M38 54.8V65.2M43 54.5V65.5M48 52.9V67.1M53 53.4V66.6M58 53.6V66.4M63 52.4V67.6M68 56.7V63.3M73 56.8V63.2M78 52.2V67.8M83 53.7V66.3M88 52.7V67.3M93 55.2V64.8M98 53.7V66.3M103 55.9V64.1M108 55.7V64.3M113 55.4V64.6M118 57V63M123 56.5V63.5M128 53.4V66.6M133 54.8V65.2M138 54V66M143 51.9V68.1M148 56.5V63.5M153 55.6V64.4M158 52.8V67.2M163 54.2V65.8"/><path class="k-dim" d="M33 85.4V90.6M38 86.3V89.7M43 86.3V89.7M48 85.9V90.1M53 86.4V89.6M58 86.5V89.5M63 85.1V90.9M68 86.1V89.9M73 84.6V91.4M78 86.4V89.6M83 85.7V90.3M88 85.1V90.9M93 85.7V90.3M98 85.4V90.6M103 86.1V89.9M108 85.2V90.8M113 85.8V90.2M118 85.9V90.1M123 86.5V89.5M128 85.7V90.3M133 84.7V91.3M138 86.2V89.8M143 85.1V90.9M148 86.5V89.5M153 85.6V90.4M158 85.5V90.5M163 85.1V90.9"/></svg></div>
               <div class="pstep-txt">
@@ -135,7 +136,7 @@
               <div class="pcell"><svg class="pg" viewBox="0 0 200 120" aria-hidden="true"><circle class="f-a2" cx="38" cy="34" r="5"/><circle class="f-a3" cx="38" cy="60" r="5"/><circle class="f-a2" cx="38" cy="86" r="5"/><path class="k-text" d="M56 34H98M108 34H152M56 60H84M94 60H130M140 60H162M56 86H104"/><rect class="k-ink" x="114" y="78" width="46" height="16" rx="8"/></svg></div>
               <div class="pstep-txt">
                 <h3>Direct</h3>
-                <p>Your coding agent translates, casts voices, and tags delivery.</p>
+                <p>You or your coding agent translate, cast voices, and tag delivery.</p>
                 <ul class="tags">
                   <li><a class="tag" href="https://github.com/HectorRguez/libredub/blob/main/AGENTS.md" target="_blank" rel="noopener" title="GitHub: AGENTS.md"><svg class="tag-i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-gh"/></svg>AGENTS.md</a></li>
                 </ul>
@@ -150,6 +151,16 @@
                   <li><a class="tag" href="https://huggingface.co/myshell-ai/OpenVoiceV2" target="_blank" rel="noopener" title="Hugging Face: myshell-ai/OpenVoiceV2"><svg class="tag-i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-hf"/></svg>OpenVoice v2</a></li>
                   <li><a class="tag" href="https://huggingface.co/fishaudio/drama-3" target="_blank" rel="noopener" title="Hugging Face: fishaudio/drama-3"><svg class="tag-i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-hf"/></svg>Fish Audio Drama 3</a></li>
                   <li><a class="tag" href="https://github.com/0xShug0/audio.cpp" target="_blank" rel="noopener" title="GitHub: 0xShug0/audio.cpp"><svg class="tag-i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-gh"/></svg>audio.cpp</a></li>
+                </ul>
+              </div>
+            </li>
+            <li class="pstep">
+              <div class="pcell"><svg class="pg" viewBox="0 0 200 120" aria-hidden="true"><rect class="k-dim" x="24" y="18" width="152" height="84" rx="12"/><circle class="k-dim" cx="67" cy="52" r="14"/><path class="k-dim" d="M41 102c3-22 49-22 52 0"/><circle class="k-ink" cx="130" cy="52" r="14"/><path class="k-ink" d="M104 102c3-22 49-22 52 0"/><rect class="k-a2" x="110" y="32" width="40" height="40" rx="8"/><path class="k-ink f-bg" d="M143 64l5 22 6-7 9-2z"/></svg></div>
+              <div class="pstep-txt">
+                <h3>Match Faces</h3>
+                <p>When it is unclear who speaks, you or your agent pick the face.</p>
+                <ul class="tags">
+                  <li><a class="tag" href="https://github.com/HectorRguez/libredub#manual-use-without-a-coding-agent" target="_blank" rel="noopener" title="GitHub: manual use without a coding agent"><svg class="tag-i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-gh"/></svg>Face picker</a></li>
                 </ul>
               </div>
             </li>
@@ -170,7 +181,40 @@
       </div>
     </section>
 
-    <!-- 3. Beyond MP4: editor-ready NLE export -->
+    <!-- 3. Match faces: pick who speaks in a real unclear shot and see that dub -->
+    <section id="faces" class="sec" aria-labelledby="faces-heading">
+      <header class="vh">
+        <h2 id="faces-heading">Not clear who speaks? <span>Pick the face.</span></h2>
+      </header>
+
+      <div class="sec-body">
+        <div class="faces glass-panel" data-faces>
+          <div class="stage stage--cinema">
+            <video class="is-on" data-take="original" src="faces/original.mp4" poster="faces/poster.webp" muted loop playsinline preload="none"></video>
+            <video data-take="face1" src="faces/face1.mp4" muted loop playsinline preload="none"></video>
+            <video data-take="face2" src="faces/face2.mp4" muted loop playsinline preload="none"></video>
+            <button class="face" type="button" data-pick="face1"><span>Face 1</span></button>
+            <button class="face" type="button" data-pick="face2"><span>Face 2</span></button>
+            <div class="faces-sound glass-dark">
+              <button class="hb" type="button" data-faces-mute></button>
+              <input data-seek data-faces-volume type="range" min="0" max="1" step="0.05" value="0" aria-label="Volume">
+            </div>
+          </div>
+          <div class="faces-ask">
+            <div aria-live="polite">
+              <h3 data-faces-title>Who shouts “Abort!”?</h3>
+              <p data-faces-text>LibreDub asks only when it cannot tell. Pick a face to hear the dub.</p>
+            </div>
+            <div class="faces-picks">
+              <button type="button" data-pick="face1">Face 1</button>
+              <button type="button" data-pick="face2">Face 2</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Beyond MP4: editor-ready NLE export -->
     <section id="nle" class="sec" aria-labelledby="nle-heading">
       <header class="vh">
         <h2 id="nle-heading">Beyond MP4. <span>Open it in Resolve or Premiere.</span></h2>
@@ -297,7 +341,7 @@
       </div>
     </section>
 
-    <!-- 4. Samples & comparisons -->
+    <!-- 5. Samples & comparisons -->
     <section id="samples" class="sec" aria-labelledby="samples-heading">
       <header class="vh">
         <h2 id="samples-heading">Samples</h2>
@@ -327,6 +371,6 @@
     </p>
   </footer>
 
-  <script src="app.js?v=38" defer></script>
+  <script src="app.js?v=40" defer></script>
 </body>
 </html>

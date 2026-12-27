@@ -32,6 +32,7 @@ hf_space/
 *.mp3
 *.flac
 !libredub/assets/anchors/*.flac
+!site/faces/*.mp4
 *.ckpt
 *.pth
 *.pt

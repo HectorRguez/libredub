@@ -23,7 +23,7 @@ from typing import Any
 from libredub.common.ffmpeg import encode_wav_to_flac_bytes, probe_media_duration, run_ffmpeg, transcode_director_proxy
 from libredub.common.nle_bundle import AlphaOverlaySpan, export_nle_bundle, probe_video_stream_info
 from libredub.common.pcm import active_rms_db
-from libredub.common.script_vtt import parse_dub_script_vtt
+from libredub.common.script_vtt import parse_dub_script_vtt, strip_vocal_tags
 from libredub.common.subtitles import generate_subtitle_files
 from libredub.config import BUNDLED_ANCHOR_MODEL, FPS, MIN_CLONE_REF_DB, MIN_CLONE_REF_S, Settings
 from libredub.gpu.client import GPUClient, create_gpu_client
@@ -38,6 +38,7 @@ from libredub.stage4_lipsync.routing import (
     build_shot_routing_candidates,
     build_speaker_render_turns,
     classify_shots_by_asd,
+    guess_clear_speakers,
 )
 from libredub.stage4_lipsync.vision_tiebreak import (
     MAX_SHEET_PANELS,
@@ -270,6 +271,15 @@ def _load_prepare_state(work_dir: Path, *, needs_background: bool) -> tuple[dict
     return state, raw_tracks
 
 
+def _load_voice_state(work_dir: Path) -> dict[str, Any]:
+    voice_state_p = work_dir / "voice" / "voice_state.json"
+    if not voice_state_p.exists():
+        raise FileNotFoundError(
+            f"Voice state not found at {voice_state_p}. Run `libredub voice <video> --script <vtt> --out {work_dir}` first."
+        )
+    return json.loads(voice_state_p.read_text(encoding="utf-8"))
+
+
 def _classify_faces(
     raw_tracks: dict[str, Any], segments: list[SpeechSegment]
 ) -> tuple[list[dict], dict[tuple[int, str], int | None], list[dict], dict]:
@@ -439,6 +449,7 @@ def run_voice_stage(
         "aligned_clips": [{**asdict(c), "audio_path": str(c.audio_path)} for c in voice.aligned_clips],
         "segment_placements": {str(k): list(v) for k, v in voice.segment_placements.items()},
         "segments": [asdict(s) for s in placed_segments],
+        "speaker_visuals": dict(parsed.speaker_visuals),
         "voice_s": round(time.monotonic() - t0, 2),
         "gpu_cost_usd": voice_usd_total,
     }
@@ -468,6 +479,68 @@ def run_voice_stage(
     return summary
 
 
+def describe_unclear_faces(work_dir: Path) -> dict[str, Any]:
+    """What a person needs to say who speaks in each unclear shot: its lines, and where each face is in every frame.
+
+    Lists settled shots too, so that a choice can be changed. `assignments` holds the saved overrides of every shot.
+    """
+    _state, raw_tracks = _load_prepare_state(work_dir, needs_background=False)
+    vstate = _load_voice_state(work_dir)
+    segments = [SpeechSegment(**s) for s in vstate["segments"]]
+    candidates, _clear, unclear, _asd_stats = _classify_faces(raw_tracks, segments)
+    saved: dict[tuple[int, str], int | None] = {}
+    if (ov_path := work_dir / "face_overrides.json").exists():
+        try:
+            saved, _unmatched = _load_face_overrides(ov_path, candidates)
+        except FaceOverridesError as exc:
+            log(f"Warning: ignoring {ov_path.name} ({exc}).")
+
+    guesses = {c["shot_id"]: guess_clear_speakers(c) for c in unclear}
+
+    def _lines(speaker: dict[str, Any]) -> list[dict[str, Any]]:
+        return [
+            {"start_s": seg.start, "end_s": seg.end, "text": strip_vocal_tags(seg.text)}
+            for seg in segments
+            if seg.speaker_id == speaker["speaker_id"]
+            and any(seg.start * FPS < b and seg.end * FPS > a for a, b in speaker["src_spans"])
+        ]
+
+    return {
+        "fps": FPS,
+        "frame_size": raw_tracks["frame_size"],
+        "shots": [
+            {
+                "shot_id": c["shot_id"],
+                "first_frame": c["s0"],
+                "end_frame": c["s1"],
+                "speakers": [
+                    {
+                        "speaker_id": sp["speaker_id"],
+                        "visual": vstate["speaker_visuals"].get(sp["speaker_id"], ""),
+                        "lines": _lines(sp),
+                        # Only a speaker whose own match is clear has a `guess`. The page asks about the others.
+                        **{"guess": tid for spk, tid in guesses[c["shot_id"]].items() if spk == str(sp["speaker_id"])},
+                    }
+                    for sp in c["active_speakers"]
+                ],
+                # Boxes cover the frames where the face was seen, starting at `first_frame`.
+                "faces": [
+                    {
+                        "track_id": tr["track_id"],
+                        "first_frame": c["s0"] + tr["obs_range"][0],
+                        "boxes": [[round(v) for v in box] for box in tr["bboxes"][tr["obs_range"][0] : tr["obs_range"][1] + 1]],
+                    }
+                    for tr in c["tracks"]
+                ],
+            }
+            for c in unclear
+        ],
+        "assignments": [
+            {"shot_id": sid, "speaker_id": spk, "track_id": tid} for (sid, spk), tid in saved.items()
+        ],
+    }
+
+
 def run_render_stage(
     source_video: Path,
     work_dir: Path,
@@ -483,13 +556,7 @@ def run_render_stage(
     t0 = time.monotonic()
 
     prep_state, raw_tracks = _load_prepare_state(work_dir, needs_background=nle_bundle)
-    voice_state_p = work_dir / "voice" / "voice_state.json"
-    if not voice_state_p.exists():
-        raise FileNotFoundError(
-            f"Voice state not found at {voice_state_p}. Run `libredub voice <video> --script <vtt> --out {work_dir}` first."
-        )
-    vstate = json.loads(voice_state_p.read_text(encoding="utf-8"))
-
+    vstate = _load_voice_state(work_dir)
     segments = [SpeechSegment(**s) for s in vstate["segments"]]
     aligned_clips = [
         AlignedClip(c["index"], c["start_s"], c["end_s"], Path(c["audio_path"]), c["speaker_id"])
