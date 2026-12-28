@@ -86,6 +86,7 @@ curl -sS --fail-with-body --data-binary @dub_script.vtt "$LIBREDUB_WORKER_URL/v1
 ```
 
 - **Timing:** if `flagged_timing_count > 0`, download `files.timing_report_json` (which reports each flagged line's `voice_units_per_s` and `target_units`), tighten `"tighten"` lines and flesh out `"expand"` lines in `dub_script.vtt` (keeping vocal tags), then re-POST `/v1/jobs/$JOB_ID/voice` (unchanged lines and cloned voices are cached, but without a `ref:` an edited cue can change its speaker's voice).
+- **Listen before rendering:** if you or a subagent can hear audio, compare `files.dubbed_audio_wav` with the original, line by line. Check for wrong or slurred words, foreign accent, stray noises, a mood that doesn't fit, and a speaker who changes voice or gender when shouting. To redo a line, change its `style:` or text and re-POST; unchanged lines keep their take. If a voice itself is wrong, change its `ref:` or `voice:`. Stop after two or three rounds, and tell the user what is still weak. If you can't hear audio, say the delivery wasn't checked.
 - **Ambiguous faces:** if `ambiguous_shots_count > 0`, download `files.ambiguous_shots_jpg` + `files.ambiguous_shots_json` and write `face_overrides.json` with an entry for **every `(shot_id, speaker_id)` pair** listed in `ambiguous_shots.json` (`null` when off-camera, over B-roll, or turned away):
   ```json
   {"assignments": [{"shot_id": 1, "speaker_id": "SPEAKER_00", "track_id": 0}, {"shot_id": 2, "speaker_id": "SPEAKER_00", "track_id": null}]}
