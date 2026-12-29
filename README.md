@@ -46,13 +46,6 @@ docker run -d --rm --name libredub-worker --gpus all \
 4. **Pick the unclear faces.** LibreDub matches most speakers to their faces itself, and asks only about the ones it is unsure of.
 5. **Render** and download the video.
 
-<picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="assets/worker-page-still.webp" />
-  <img src="assets/worker-page.webp" width="100%" alt="The worker page: a person types the Spanish translation under two English lines, and then clicks the face of a speaker that LibreDub was unsure of" />
-</picture>
-
-<sub><a href="https://hectorrguez.github.io/libredub/#faces">Try the face step on the website</a> and see what a right and a wrong pick do to the dub. Shots from <a href="https://mango.blender.org">Tears of Steel</a>, (CC) Blender Foundation.</sub>
-
 ## Architecture
 
 <p>
