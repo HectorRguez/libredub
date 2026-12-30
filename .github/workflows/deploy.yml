@@ -26,7 +26,7 @@ jobs:
     name: Build & Push GHCR Image
     needs: test
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 180  # a build without the layer cache takes about two hours
     steps:
       - name: Free disk space for CUDA build
         run: |
