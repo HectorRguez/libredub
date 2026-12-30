@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,6 +25,7 @@ from libredub.stage1_prepare.gpu_active_speaker import (
 from libredub.stage1_prepare.gpu_faces import _decode_retinaface_detections, _landmarks_plausible
 from libredub.stage1_prepare.gpu_tracking import (
     _interpolate_track_landmarks,
+    _iou_matrix_xyxy,
     _merge_scene_cuts,
     _track_shot_ocsort,
 )
@@ -399,6 +401,42 @@ def test_ocsort_min_obs_rejects_four_frame_flicker_but_not_very_short_shots() ->
     faces = [[_det(400, 200, 120, 150)] if f < 4 else [] for f in range(30)]
     assert _track_shot_ocsort(faces, 0, 30, 1280, 720) == []
     assert len(_track_shot_ocsort(faces, 0, 4, 1280, 720)) == 1
+
+
+def test_ocsort_never_swaps_two_crossing_faces_when_boxes_jitter() -> None:
+    """Two faces of similar size cross at 3 px per frame; the one behind goes undetected once they overlap."""
+    for seed in range(20):
+        rng = random.Random(seed)
+        faces: list[list[tuple]] = []
+        rear_ids: set[int] = set()
+        for t in range(100):
+            rear, front = (
+                _det(
+                    600.0 + direction * (t - 50) - size / 2 + rng.gauss(0.0, 0.02 * size),
+                    y + rng.gauss(0.0, 0.02 * size),
+                    size + rng.gauss(0.0, 0.02 * size),
+                    1.3 * size + rng.gauss(0.0, 0.02 * size),
+                )
+                for direction, size, y in ((3.0, 140.0, 200.0), (-3.0, 150.0, 215.0))
+            )
+            hidden = _iou_matrix_xyxy([rear[2:6]], [front[2:6]])[0, 0] > 0.40  # the detector's NMS threshold
+            faces.append([front] if hidden else [front, rear])
+            rear_ids.add(id(rear))
+        tracks = _track_shot_ocsort(faces, 0, 100, 1280, 720)
+        people = sorted(sorted({id(fc) in rear_ids for fc in tr["obs"].values()}) for tr in tracks)
+        assert people == [[False], [True]], f"seed {seed}"
+
+
+@pytest.mark.parametrize("after", [1.0, 0.0, -1.0], ids=["same-speed", "stops", "turns-back"])
+@pytest.mark.parametrize("hidden", [5, 15, 25])
+def test_ocsort_resumes_the_track_of_a_moving_face_hidden_for_up_to_a_second(hidden: int, after: float) -> None:
+    """A face moving 3 px per frame keeps its track, whatever it does while hidden."""
+    xs = [300.0]
+    for t in range(1, 80):
+        xs.append(xs[-1] + (3.0 if t < 30 else 3.0 * after))
+    faces = [[] if 30 <= t < 30 + hidden else [_det(x, 200.0, 140.0, 185.0)] for t, x in enumerate(xs)]
+    tracks = _track_shot_ocsort(faces, 0, 80, 1280, 720)
+    assert [len(tr["obs"]) for tr in tracks] == [80 - hidden]
 
 
 def test_keyframe_prefers_midpoint_over_frame_zero_on_ties() -> None:

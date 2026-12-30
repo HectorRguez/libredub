@@ -1,4 +1,4 @@
-"""Stage 1 — 25 fps OC-SORT face tracker and scene-cut detector."""
+"""Stage 1 — 25 fps face tracker (simplified OC-SORT + BYTE) and scene-cut detector."""
 
 from __future__ import annotations
 
@@ -71,7 +71,6 @@ class _KalmanBoxTracker:
 
         self.time_since_update = 0
         self.last_obs_xyxy = xyxy
-        self.velocity: tuple[float, float] | None = None  # unit direction vector (vy, vx)
         self.obs: dict[int, tuple] = {}
 
     @staticmethod
@@ -103,13 +102,6 @@ class _KalmanBoxTracker:
         import numpy as np
 
         xyxy = fc[2:6]
-        # Observation-centric velocity direction (OC-SORT)
-        pcx = 0.5 * (self.last_obs_xyxy[0] + self.last_obs_xyxy[2])
-        pcy = 0.5 * (self.last_obs_xyxy[1] + self.last_obs_xyxy[3])
-        ccx = 0.5 * (xyxy[0] + xyxy[2])
-        ccy = 0.5 * (xyxy[1] + xyxy[3])
-        norm = math.hypot(ccx - pcx, ccy - pcy) + 1e-6
-        self.velocity = ((ccy - pcy) / norm, (ccx - pcx) / norm)
         self.last_obs_xyxy = xyxy
 
         z = self._xyxy_to_z(xyxy).reshape(4, 1)
@@ -181,17 +173,19 @@ def _track_shot_ocsort(
     iou_thresh: float = 0.25,
     max_age: int = 25,
 ) -> list[dict]:
-    """Standard 25 fps OC-SORT + BYTE two-stage face tracker within shot `[s0, s1)` (MIT).
+    """Simplified 25 fps OC-SORT (MIT) + BYTE face tracker within shot `[s0, s1)`.
 
     At 25 fps, faces move only ~2-6 px between frames:
-      1. High-conf detections (`>= high_thresh`) match active Kalman tracks via IoU + OC-SORT direction.
+      1. High-conf detections (`>= high_thresh`) match active Kalman tracks via IoU.
       2. Unmatched active tracks match low-conf detections (`0.25..high_thresh`, e.g. 90-deg side profiles) via IoU (BYTE).
       3. Remaining unmatched high-conf detections recover recently occluded tracks via last-observed IoU (OC-SORT).
+
+    Two parts of the original OC-SORT are left out because they did not help on faces: the direction term mixed up
+    people whose faces overlap, and the re-update after a gap changed nothing.
 
     Only high-conf detections with plausible landmarks spawn tracks. Spurious edge and
     flicker tracks are dropped at the end (see `_drop_spurious_tracks`).
     """
-    import numpy as np
     from scipy.optimize import linear_sum_assignment
 
     slen = s1 - s0
@@ -207,27 +201,11 @@ def _track_shot_ocsort(
         matched_tr: set[int] = set()
         matched_hi: set[int] = set()
 
-        # Stage 1: High-confidence detections <-> Kalman predicted boxes (+ OC-SORT direction bonus)
+        # Stage 1: High-confidence detections <-> Kalman predicted boxes
         if trackers and hi_dets:
             det_boxes = [d[2:6] for d in hi_dets]
             iou_mat = _iou_matrix_xyxy(pred_boxes, det_boxes)
-            dir_bonus = np.zeros_like(iou_mat)
-            for ti, tr in enumerate(trackers):
-                if tr.velocity is None:
-                    continue
-                vy, vx = tr.velocity
-                lx = 0.5 * (tr.last_obs_xyxy[0] + tr.last_obs_xyxy[2])
-                ly = 0.5 * (tr.last_obs_xyxy[1] + tr.last_obs_xyxy[3])
-                for di, d in enumerate(hi_dets):
-                    if iou_mat[ti, di] < 0.05:
-                        continue
-                    dx, dy = float(d[0]) - lx, float(d[1]) - ly
-                    dn = math.hypot(dx, dy) + 1e-6
-                    cos_sim = (dy / dn) * vy + (dx / dn) * vx
-                    # Small inertia-consistent bonus breaks crossing ties without overriding IoU
-                    dir_bonus[ti, di] = 0.12 * max(-1.0, min(1.0, cos_sim))
-            cost = -(iou_mat + dir_bonus)
-            row_ind, col_ind = linear_sum_assignment(cost)
+            row_ind, col_ind = linear_sum_assignment(-iou_mat)
             for ti, di in zip(row_ind.tolist(), col_ind.tolist()):
                 if iou_mat[ti, di] >= iou_thresh:
                     trackers[ti].update(hi_dets[di], rel_i)

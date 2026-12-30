@@ -550,7 +550,7 @@ def _extract_tracks_and_asd_gpu(
     cuts = _merge_scene_cuts(raw_cuts, cand_diffs, all_frame_faces, n_frames, full_w)
     shot_bounds = [(cuts[i], cuts[i + 1] if i + 1 < len(cuts) else n_frames) for i in range(len(cuts))]
 
-    # Pass 2: Standard 25 fps OC-SORT tracking inside each shot
+    # Pass 2: 25 fps face tracking inside each shot
     t_trk0 = time.monotonic()
     shot_tracks_raw: list[dict] = []
     for shot_id, (s0, s1) in enumerate(shot_bounds):
